@@ -117,6 +117,8 @@ public static class GroundLeveler
         var tr = ground.transform;
 
         var verts = mesh.vertices;
+        var world = new Vector3[verts.Length];   // world positions, transformed once (GroundBelow is hot)
+        for (int i = 0; i < verts.Length; i++) world[i] = tr.TransformPoint(verts[i]);
         var groundTris = mesh.GetTriangles(0);
         var rockTris = mesh.subMeshCount > 1 ? mesh.GetTriangles(1) : new int[0];
         float reach = margin + 0.01f;
@@ -125,12 +127,28 @@ public static class GroundLeveler
         var nearTris = new List<int>();
         for (int t = 0; t < groundTris.Length; t += 3)
         {
-            var a = tr.TransformPoint(verts[groundTris[t]]);
+            var a = world[groundTris[t]];
             bool close = false;
             foreach (var pd in pads)
                 if (Mathf.Abs(a.x - pd.center.x) <= pd.half.x + reach + 2f && Mathf.Abs(a.z - pd.center.z) <= pd.half.y + reach + 2f) { close = true; break; }
             if (!close) continue;
             nearTris.Add(t);
+        }
+
+        // near triangles bucketed by 1 m cell, so a rock vertex only tests the few under it
+        var buckets = new Dictionary<long, List<int>>();
+        foreach (var t in nearTris)
+        {
+            Vector3 a = world[groundTris[t]], b = world[groundTris[t + 1]], c = world[groundTris[t + 2]];
+            int x0 = Mathf.FloorToInt(Mathf.Min(a.x, Mathf.Min(b.x, c.x))), x1 = Mathf.FloorToInt(Mathf.Max(a.x, Mathf.Max(b.x, c.x)));
+            int z0 = Mathf.FloorToInt(Mathf.Min(a.z, Mathf.Min(b.z, c.z))), z1 = Mathf.FloorToInt(Mathf.Max(a.z, Mathf.Max(b.z, c.z)));
+            for (int bx = x0; bx <= x1; bx++)
+                for (int bz = z0; bz <= z1; bz++)
+                {
+                    long key = ((long)bx << 32) ^ (uint)bz;
+                    if (!buckets.TryGetValue(key, out var list)) buckets[key] = list = new List<int>();
+                    list.Add(t);
+                }
         }
 
         var isRock = new HashSet<int>();
@@ -139,7 +157,7 @@ public static class GroundLeveler
         var newVerts = (Vector3[])verts.Clone();
         for (int i = 0; i < verts.Length; i++)
         {
-            var w = tr.TransformPoint(verts[i]);
+            var w = world[i];
             Pad pad = null;
             float d = float.MaxValue;
             foreach (var pd in pads)
@@ -168,7 +186,7 @@ public static class GroundLeveler
                 if (occ != null && occ != pad.owner) continue;
             }
 
-            float oldGround = isRock.Contains(i) ? GroundBelow(w, verts, groundTris, nearTris, tr) : w.y;
+            float oldGround = isRock.Contains(i) ? GroundBelow(w, world, groundTris, buckets) : w.y;
             float k = d <= 0f ? 0f : Mathf.SmoothStep(0f, 1f, d / margin);
             float newGround = Mathf.Lerp(target, oldGround, k);
             w.y += newGround - oldGround;
@@ -227,13 +245,16 @@ public static class GroundLeveler
     }
 
     // old ground height under a point, from the original ground triangles
-    static float GroundBelow(Vector3 w, Vector3[] verts, int[] tris, List<int> near, Transform tr)
+    static float GroundBelow(Vector3 w, Vector3[] world, int[] tris, Dictionary<long, List<int>> buckets)
     {
+        if (!buckets.TryGetValue(((long)Mathf.FloorToInt(w.x) << 32) ^ (uint)Mathf.FloorToInt(w.z), out var near)) return w.y;
         foreach (var t in near)
         {
-            var a = tr.TransformPoint(verts[tris[t]]);
-            var b = tr.TransformPoint(verts[tris[t + 1]]);
-            var c = tr.TransformPoint(verts[tris[t + 2]]);
+            var a = world[tris[t]];
+            var b = world[tris[t + 1]];
+            var c = world[tris[t + 2]];
+            if (w.x < Mathf.Min(a.x, Mathf.Min(b.x, c.x)) - 0.01f || w.x > Mathf.Max(a.x, Mathf.Max(b.x, c.x)) + 0.01f ||
+                w.z < Mathf.Min(a.z, Mathf.Min(b.z, c.z)) - 0.01f || w.z > Mathf.Max(a.z, Mathf.Max(b.z, c.z)) + 0.01f) continue;
             if (Barycentric(w, a, b, c, out float u, out float v, out float s)) return a.y * u + b.y * v + c.y * s;
         }
         return w.y;

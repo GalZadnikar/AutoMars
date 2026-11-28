@@ -43,10 +43,29 @@ public class CrashArrival : MonoBehaviour
     public float skidHop = 0.8f;
     public float crashShake = 1.6f;
 
+    [Header("2b Crash dressing (no ground rebuild: particles, thrown pieces, dirt lumps)")]
+    [Tooltip("Props thrown out of the ship at the first impact (cargo, parts). Each is scaled to Debris Size")]
+    public GameObject[] debrisProps;
+    [Tooltip("Biggest side of a thrown prop (m), random between x and y")]
+    public Vector2 debrisSize = new Vector2(0.55f, 0.9f);
+        public float debrisSpeed = 8f;
+    [Tooltip("How many thrown pieces trail smoke while they fly")]
+    public int smokingPieces = 2;
+    [Tooltip("Dirt clods thrown up at the impact (mesh particles)")]
+    public int dirtClods = 40;
+    [Tooltip("Dirt clumps thrown onto the crater rim and the trench walls. They stay")]
+    public int furrowLumps = 12;
+    [Tooltip("The ground mesh is dented: crater at the hit, trench with dirt walls along the skid (collider rebuilt once)")]
+    public CrashGround groundDent = new CrashGround();
+    [Tooltip("Same seed = same layout of the wreckage every time")]
+    public int debrisSeed = 7;
+
     [Header("3 Player")]
     public float ejectDelay = 0.35f;
     public float ejectTime = 1.0f;
     public float ejectHeight = 4.5f;
+    [Tooltip("Size of the smoke trail on the player while flying (0 = none)")]
+    public float ejectSmoke = 0.7f;
 
     [Header("4 Hand-off")]
     [Tooltip("Arrival camera position relative to the ship's resting place. It looks at the middle between the wreck and where the player lands")]
@@ -87,6 +106,15 @@ public class CrashArrival : MonoBehaviour
     FogOfWar fog;
     Color fogColor;
     float fogExplored;
+    // crash dressing
+    bool dressed, dentBaked;
+    Vector3 touchPos, skidDir;
+    Transform dressRoot;
+    Material groundMat, rockMat;
+    readonly List<PopIn> lumps = new List<PopIn>();
+    readonly List<float> lumpAlong = new List<float>();   // 0..1 along the skid; <0 = impact ring
+    readonly List<DebrisPiece> debris = new List<DebrisPiece>();
+    GameObject playerSmoke;
 
     void Awake()
     {
@@ -105,7 +133,8 @@ public class CrashArrival : MonoBehaviour
     void OnDestroy()
     {
         if (Active) { Active = false; UIState.Cinematic = false; }
-        if (enabled && !done) PipeTether.Disabled = pipeWasDisabled;   // left mid-way (scene unloaded / play stopped)
+        if (enabled && !done) PipeTether.Disabled = pipeWasDisabled;
+        CrashFX.ExtraHeight = null;   // left mid-way (scene unloaded / play stopped)
     }
 
     void Start()
@@ -170,8 +199,10 @@ public class CrashArrival : MonoBehaviour
         Vector3 from = shipRestPos + fallFrom;
         Vector3 flat = new Vector3(-fallFrom.x, 0f, -fallFrom.z).normalized;   // the way it travels on the ground
         Vector3 touch = shipRestPos - flat * skidDistance;
+        skidDir = flat;
         float clearance = shipRestPos.y - GroundUtil.Height(shipRestPos, shipRestPos.y - 0.4f);
         touch.y = GroundUtil.Height(touch, shipRestPos.y) + clearance;
+        touchPos = touch;
 
         trails.Add(Attach(fireTrail, s, new Vector3(0f, 0.3f, -1.2f), 1.6f));
         trails.Add(Attach(smokeTrail, s, new Vector3(0f, 0.5f, -1.8f), 2f));
@@ -198,12 +229,13 @@ public class CrashArrival : MonoBehaviour
         s.position = touch;
         Spawn(impactExplosion, touch, 1.6f);
         Spawn(impactDust, touch, 2.2f);
+        Dress();
         CameraShake.Kick(crashShake, Vector3.up, 0.35f);
         foreach (var tr in trails) StopEmitting(tr);
         ship.StartDamageFX();
 
         Quaternion hitRot = s.rotation;
-        float nextDust = 0f;
+        float nextDust = 0f, nextDig = 0.25f;
         for (float t = 0f; t < skidTime; t += Time.deltaTime)
         {
             float u = t / skidTime;
@@ -212,13 +244,25 @@ public class CrashArrival : MonoBehaviour
             pos.y += Mathf.Sin(Mathf.Clamp01(u * 1.8f) * Mathf.PI) * skidHop;
             s.position = pos;
             s.rotation = Quaternion.Slerp(hitRot, shipRestRot, 1f - (1f - u) * (1f - u) * (1f - u));
-            if (t >= nextDust) { Spawn(skidDust, new Vector3(pos.x, GroundUtil.Height(pos, pos.y), pos.z), 1.3f); nextDust = t + 0.12f; }
+            PopLumps(k);
+            if (k >= nextDig) { groundDent.Apply(k); nextDig += 0.25f; }   // dig the trench in a few steps behind the ship
+            if (t >= nextDust)
+            {
+                Vector3 g = new Vector3(pos.x, GroundUtil.Height(pos, pos.y), pos.z);
+                Spawn(skidDust, g, 1.3f);
+                // clods sprayed off to the sides, less as it slows down
+                Vector3 side = Vector3.Cross(Vector3.up, flat) * (nextDust % 0.24f < 0.12f ? 1f : -1f);
+                CrashFX.DirtBurst(g + side * 1.2f, side + flat * 0.4f, groundMat, Mathf.RoundToInt(Mathf.Lerp(8f, 2f, u)), Mathf.Lerp(7f, 3f, u), 0.3f);
+                nextDust = t + 0.12f;
+            }
             lookAt = Vector3.SmoothDamp(lookAt, Vector3.Lerp(compose, pos, 0.6f), ref lookVel, 0.18f);
             AimCamera(0.3f + u * 0.2f, false);
             yield return null;
         }
         s.position = shipRestPos;
         s.rotation = shipRestRot;
+        PopLumps(1f);
+        FinishDent();
         CameraShake.Kick(crashShake * 0.35f, Vector3.up, 0.2f);
 
         for (float w = 0f; w < ejectDelay; w += Time.deltaTime)
@@ -230,25 +274,29 @@ public class CrashArrival : MonoBehaviour
 
         // 3 PLAYER thrown out
         Vector3 ejectFrom = shipRestPos + Vector3.up * 1.6f;
-        Vector3 dir = playerRestPos - ejectFrom; dir.y = 0f;
-        Quaternion faceAway = dir.sqrMagnitude > 0.01f ? Quaternion.LookRotation(dir.normalized, Vector3.up) : playerRestRot;
         ShowPlayer();
         Spawn(landDust, ejectFrom, 1f);
+        if (ejectSmoke > 0f) playerSmoke = Attach(smokeTrail, player, new Vector3(0f, 0.9f, 0f), ejectSmoke);
+        const float midBody = 0.9f;   // flip around the belly, not the feet
         for (float t = 0f; t < ejectTime; t += Time.deltaTime)
         {
             float u = t / ejectTime;
             Vector3 pos = Vector3.Lerp(ejectFrom, playerRestPos, u) + Vector3.up * (4f * ejectHeight * u * (1f - u));
-            player.position = pos;
+            // blown backwards out of the wreck: faces the ship the whole time and does one backflip,
+            // so it lands already facing the right way (no turn at the end)
             float flip = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u / 0.85f)) * 360f;
-            Quaternion air = faceAway * Quaternion.Euler(flip, 0f, 0f);
-            player.rotation = Quaternion.Slerp(air, playerRestRot, Mathf.InverseLerp(0.8f, 1f, u));
+            Quaternion rot = playerRestRot * Quaternion.Euler(-flip, 0f, 0f);
+            player.rotation = rot;
+            player.position = pos + Vector3.up * midBody - rot * (Vector3.up * midBody);
             lookAt = Vector3.SmoothDamp(lookAt, Vector3.Lerp(compose, pos, 0.4f), ref lookVel, 0.2f);
             AimCamera(0.5f + u * 0.3f, false);
             yield return null;
         }
         player.position = playerRestPos;
         player.rotation = playerRestRot;
+        StopEmitting(playerSmoke); playerSmoke = null;
         Spawn(landDust, playerRestPos, 1.3f);
+        CrashFX.DirtBurst(playerRestPos, Vector3.zero, groundMat, 6, 3.5f, 0.2f);
         CameraShake.Kick(0.35f, Vector3.up, 0.15f);
         if (!string.IsNullOrEmpty(hint)) CinematicOverlay.Caption(hint, hintColor, holdBeforeBlend + blendTime + 0.6f);
 
@@ -278,6 +326,17 @@ public class CrashArrival : MonoBehaviour
         trails.Clear();
         ship.transform.SetPositionAndRotation(shipRestPos, shipRestRot);
         ship.StartDamageFX();
+        if (playerSmoke != null) { Destroy(playerSmoke); playerSmoke = null; }
+        if (!dressed)
+        {
+            skidDir = new Vector3(-fallFrom.x, 0f, -fallFrom.z).normalized;
+            touchPos = shipRestPos - skidDir * skidDistance;
+            touchPos.y = GroundUtil.Height(touchPos, shipRestPos.y);
+            Dress(false);
+        }
+        foreach (var d in debris) if (d != null && d.enabled) d.SimulateToRest();
+        PopLumps(1f, true);
+        FinishDent();
         player.SetPositionAndRotation(playerRestPos, playerRestRot);
         ShowPlayer();
         if (brain != null) brain.DefaultBlend = new CinemachineBlendDefinition(CinemachineBlendDefinition.Styles.Cut, 0f);
@@ -339,6 +398,118 @@ public class CrashArrival : MonoBehaviour
         fog.exploredBrightness = fogExplored;
     }
 
+
+    // ---------------------------------------------------------------- crash dressing
+
+    /// First impact: dirt clods fly, wreckage is thrown out, the dirt lumps of the furrow are laid out
+    /// (the impact ring pops up now, the ones along the skid as the ship slides past them).
+    void Dress(bool effects = true)
+    {
+        if (dressed) return;
+        dressed = true;
+        var rnd = new System.Random(debrisSeed);
+        float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
+        var ground = FindFirstObjectByType<LowPolyGround>();
+        if (ground != null)
+        {
+            var mats = ground.GetComponent<MeshRenderer>().sharedMaterials;
+            groundMat = mats.Length > 0 ? mats[0] : null;
+            rockMat = mats.Length > 1 ? mats[1] : groundMat;
+        }
+        dressRoot = new GameObject("Crash Site Dressing").transform;
+        Vector3 flat = skidDir, side = Vector3.Cross(Vector3.up, flat);
+        Vector3 groundTouch = new Vector3(touchPos.x, GroundUtil.Height(touchPos, touchPos.y), touchPos.z);
+
+        // dent the ground: the crater now (hidden by the explosion), the trench step by step during the skid
+        if (groundDent != null && groundDent.Begin(groundTouch, flat, Vector3.Distance(new Vector3(groundTouch.x, 0f, groundTouch.z), new Vector3(shipRestPos.x, 0f, shipRestPos.z))))
+        {
+            groundDent.Apply(effects ? 0f : 1f);
+            CrashFX.ExtraHeight = groundDent.FinalOffset;   // pieces landing before the collider is rebuilt
+        }
+
+        // furrow: a ring of mounds where it hit, then two rows along the skid (not under the resting ship)
+        if (groundMat != null)
+            for (int i = 0; i < furrowLumps; i++)
+            {
+                bool ring = i < furrowLumps / 3;
+                Vector3 p; float along, w, h;
+                if (ring)
+                {
+                    float a = R(0f, Mathf.PI * 2f), r = groundDent.craterRadius * R(1f, 1.3f);   // on the crater rim
+                    p = groundTouch + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * r;
+                    along = -1f; w = R(0.4f, 0.8f); h = R(0.25f, 0.45f);
+                }
+                else
+                {
+                    along = R(0.15f, 0.65f);
+                    p = Vector3.Lerp(groundTouch, shipRestPos, along) + side * ((i % 2 == 0 ? 1f : -1f) * groundDent.trenchHalfWidth * R(1.3f, 1.8f)) + flat * R(-0.3f, 0.3f);   // on the trench walls
+                    w = R(0.35f, 0.7f); h = R(0.2f, 0.4f);
+                }
+                var lump = CrashFX.Lump(dressRoot, p, w, h, R(0f, 360f), rnd.NextDouble() < 0.5 ? groundMat : rockMat, i);
+                lumps.Add(lump); lumpAlong.Add(along);
+                if (ring) lump.Play(!effects);
+            }
+
+        if (effects)
+        {
+            CrashFX.DirtBurst(groundTouch, flat * 0.5f, groundMat, Mathf.RoundToInt(dirtClods * 0.6f), 11f, 0.45f);
+            CrashFX.DirtBurst(groundTouch, flat * 0.5f, rockMat, Mathf.RoundToInt(dirtClods * 0.4f), 9f, 0.35f);
+        }
+
+        // wreckage: cargo thrown out, mostly to the sides
+        var pieces = new List<GameObject>(); var rests = new List<float>();
+        if (debrisProps != null)
+            foreach (var pf in debrisProps)
+            {
+                float size = R(debrisSize.x, debrisSize.y);
+                var pr = CrashFX.Prop(pf, size);
+                if (pr != null) { pieces.Add(pr); rests.Add(size * 0.3f); }
+            }
+        for (int i = 0; i < pieces.Count; i++)
+        {
+            pieces[i].transform.SetParent(dressRoot, true);
+            Vector3 dir = (flat * R(0.2f, 0.8f) + side * (i % 2 == 0 ? 1f : -1f) * R(0.5f, 1.1f)).normalized;
+            Vector3 vel = dir * debrisSpeed * R(0.5f, 1f) + Vector3.up * R(5f, 9f);
+            var d = CrashFX.Throw(pieces[i], groundTouch + Vector3.up * 0.8f, vel, rests[i], rnd);
+            if (effects && i < smokingPieces)
+            {
+                var sm = Attach(smokeTrail, d.transform, Vector3.zero, 0.5f / Mathf.Max(0.05f, d.transform.lossyScale.x));
+                if (sm != null) sm.name = "Debris Smoke";
+            }
+            if (effects) d.landed = OnDebrisLanded;
+            debris.Add(d);
+        }
+    }
+
+    void OnDebrisLanded(DebrisPiece d)
+    {
+        Vector3 g = d.transform.position; g.y = CrashFX.GroundY(g, g.y + 1f);
+        Spawn(skidDust, g, 0.6f);
+        CrashFX.DirtBurst(g, Vector3.zero, groundMat, 4, 3f, 0.18f);
+        var sm = d.transform.Find("Debris Smoke");
+        if (sm != null) StopEmitting(sm.gameObject);
+    }
+
+    /// Trench fully dug, collider rebuilt once (one short hitch, inside the crash shake).
+    void FinishDent()
+    {
+        if (groundDent == null || !groundDent.Ready || dentBaked) return;
+        dentBaked = true;
+        groundDent.Apply(1f);
+        groundDent.Bake();
+        CrashFX.ExtraHeight = null;
+    }
+
+    /// Pops the furrow lumps the ship has slid past (k = 0..1 along the skid).
+    void PopLumps(float k, bool instant = false)
+    {
+        for (int i = 0; i < lumps.Count; i++)
+        {
+            if (lumps[i] == null || lumpAlong[i] > k) continue;
+            if (instant || lumps[i].transform.localScale == Vector3.zero) lumps[i].Play(instant);
+            lumpAlong[i] = float.MaxValue;   // done
+        }
+    }
 
     // ---------------------------------------------------------------- helpers
 

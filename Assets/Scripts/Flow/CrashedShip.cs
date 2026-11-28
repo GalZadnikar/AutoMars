@@ -28,6 +28,9 @@ public class CrashedShip : MonoBehaviour
     public Vector3 smokePoint = new Vector3(1.1f, 0.6f, -1.8f);
     public Vector3 sparksPoint = new Vector3(1.15f, 0.2f, -1.4f);
     public Vector3 firePoint = new Vector3(-0.6f, 0.9f, 0.4f);
+    [Tooltip("On = the fire uses Fire Rotation (local to the ship) instead of pointing straight up")]
+    public bool fireCustomRotation = false;
+    public Vector3 fireRotation = Vector3.zero;
 
     [Header("Marker")]
     public bool showMarker = true;
@@ -80,32 +83,45 @@ public class CrashedShip : MonoBehaviour
         fxOn = true;
         fxRoot = new GameObject("Damage FX");
         fxRoot.transform.SetParent(transform, false);
-        Put(smokeFX, smokePoint, 1.6f, true);
-        Put(sparksFX, sparksPoint, 1f, false);
-        Put(fireFX, firePoint, 0.8f, true);
+        Put(smokeFX, smokePoint, 1.6f, 1f);
+        Put(sparksFX, sparksPoint, 0.6f, 0.35f);   // short sparks that stay at the wreck
+        var fire = Put(fireFX, firePoint, 0.8f, 1f);
+        if (fire != null && fireCustomRotation) fire.transform.localRotation = Quaternion.Euler(fireRotation);
+        // the wreck's engine flames go out (they come back on repair)
+        engines.Clear();
+        foreach (var ps in GetComponentsInChildren<ParticleSystem>())
+            if (!ps.transform.IsChildOf(fxRoot.transform)) { ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear); engines.Add(ps); }
     }
 
     public void StopDamageFX()
     {
         fxOn = false;
         if (fxRoot != null) Destroy(fxRoot);
+        foreach (var ps in engines) if (ps != null) ps.Play(true);
+        engines.Clear();
     }
 
-    void Put(GameObject prefab, Vector3 local, float scale, bool worldUp)
+    readonly System.Collections.Generic.List<ParticleSystem> engines = new System.Collections.Generic.List<ParticleSystem>();
+
+    GameObject Put(GameObject prefab, Vector3 local, float scale, float speed)
     {
-        if (prefab == null) return;
+        if (prefab == null) return null;
         var go = Instantiate(prefab, fxRoot.transform);
         go.transform.localPosition = local;
-        // smoke and flames rise straight up, whatever angle the wreck lies at
-        if (worldUp) go.transform.rotation = Quaternion.identity;
+        // straight up whatever angle the wreck lies at: keep the prefab's own world rotation
+        // (these Epic Toon FX prefabs are tilted -90 on X so they emit upwards)
+        go.transform.rotation = prefab.transform.rotation;
         go.transform.localScale = Vector3.one * scale;
         foreach (var ps in go.GetComponentsInChildren<ParticleSystem>())
         {
             var main = ps.main;
             main.loop = true;
             main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.startSpeedMultiplier *= speed;
             if (!ps.isPlaying) ps.Play();
         }
+        return go;
     }
 
     // ------------------------------------------------------------------ marker

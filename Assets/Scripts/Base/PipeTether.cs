@@ -141,6 +141,8 @@ public class PipeTether : MonoBehaviour
     public Vector3 packOffset = new Vector3(0f, -0.3f, -0.05f);
     [Tooltip("Extra rotation of the worn pump (degrees, player space)")]
     public Vector3 packRotation = Vector3.zero;
+    [Tooltip("The player starts the scene wearing the portable H2O pump: no pipe, no air limit (story start, after the crash). Needs Pump Prefab.")]
+    public bool startWithPack = false;
 
     [Header("Look")]
     public Material pipeMaterial;
@@ -173,7 +175,10 @@ public class PipeTether : MonoBehaviour
     public bool IsMaxLevel => level >= MaxLevel;
     public int NextCost => IsMaxLevel ? 0 : upgradeCost[Mathf.Clamp(level - 1, 0, upgradeCost.Length - 1)];
     public float NextRange => rangePerLevel[Mathf.Min(level, rangePerLevel.Length - 1)] + bonusRange;
-    public bool Active => !Disabled && !IsPumped && player != null && isActiveAndEnabled;
+    public bool Active => !Disabled && !IsPumped && !packWorn && player != null && isActiveAndEnabled;
+    /// Wearing the start pack (Start With Pack): the pipe is not used yet.
+    public bool PackWorn => packWorn;
+    bool packWorn;
     /// Where the pipe leaves the home base (top of the base model).
     public Vector3 AnchorPoint => baseAnchor != null ? baseAnchor.position : transform.TransformPoint(topLocal) + baseAnchorOffset;
 
@@ -289,6 +294,8 @@ public class PipeTether : MonoBehaviour
                 if (t.name == playerBone) { bone = t; break; }
         topLocal = TopLocalOf(transform);
         BuildLimitCircle();
+        // in Awake, so the pack exists before CrashArrival hides the player for the intro
+        if (startWithPack && pumpPrefab != null && player != null) { packWorn = true; SpawnPump(false); }
     }
 
     void Start()
@@ -601,7 +608,7 @@ public float Coverage(float x, float z, float margin, float soft)
     {
         level = Mathf.Clamp(lv, 1, MaxLevel);
         if (IsPumped && pump == null && player != null) SpawnPump();
-        else if (!IsPumped && pump != null) { Destroy(pump); pump = null; }   // debug: back to the pipe
+        else if (!IsPumped && !packWorn && pump != null) { Destroy(pump); pump = null; }   // debug: back to the pipe
         netFrame = -1;
         RefreshNetwork();   // a longer pipe can link more bases
         RebuildLimitCircle();
@@ -611,7 +618,7 @@ public float Coverage(float x, float z, float margin, float soft)
     // ------------------------------------------------------------------ H2O pump
 
     /// The pump becomes a small portable unit on the player's back, where the pipe used to plug in.
-    void SpawnPump()
+    void SpawnPump(bool toast = true)
     {
         if (pumpPrefab == null || player == null) return;
         Transform mount = playerAnchor != null ? playerAnchor : (bone != null ? bone : player);
@@ -628,7 +635,7 @@ public float Coverage(float x, float z, float margin, float soft)
         pump.transform.localScale = Vector3.one * packScale;
         pump.transform.SetParent(mount, true);   // follows the back bone (animation)
         Destroy(holder);
-        GameToast.Show("PORTABLE H2O PUMP EQUIPPED", new Color(0.4f, 0.85f, 1f));
+        if (toast) GameToast.Show("PORTABLE H2O PUMP EQUIPPED", new Color(0.4f, 0.85f, 1f));
     }
 
     // ------------------------------------------------------------------ player limit
