@@ -64,7 +64,7 @@ public class ToolInfoPopup : MonoBehaviour
                 tp.NextCost(kind, out int sand, out int stone);
                 string cost = sand > 0 ? sand + " SAND" : "";
                 if (stone > 0) cost += (cost.Length > 0 ? " + " : "") + stone + " STONE";
-                nextText.text = "Next level: <color=#FFD54A>" + cost + "</color>\nUpgrade at the base";
+                nextText.text = "Next level: <color=#FFD54A>" + cost + "</color>\n" + OutpostSite.UpgradeHint(kind);
             }
         }
 

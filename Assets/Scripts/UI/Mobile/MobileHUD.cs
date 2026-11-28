@@ -107,7 +107,8 @@ public class MobileHUD : MonoBehaviour
     {
         if (basePanel == null) return;
         bool show = false;
-        if (player != null && !UIState.ModalOpen && !UIState.BuildMode && !PlayerHealth.KnockedOut)
+        // in a scene with tool outposts (OutpostSite) the tools are upgraded there, not at the base
+        if (player != null && !UIState.ModalOpen && !UIState.BuildMode && !PlayerHealth.KnockedOut && !OutpostSite.OwnsToolUpgrades)
             foreach (var h in HomeBase.All)
                 if (h != null && h.InRange(player.position)) { show = true; break; }
 

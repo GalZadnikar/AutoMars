@@ -119,6 +119,16 @@ public class BuildingUpgrades : MonoBehaviour
         Changed();
     }
 
+    /// The stats this setup would have at another level, with the same perks (preview of a level-up).
+    public StatBlock ComputeStatsAt(int atLevel)
+    {
+        int keep = level;
+        level = Mathf.Clamp(atLevel, 1, MaxLevel);
+        var s = ComputeStats();
+        level = keep;
+        return s;
+    }
+
     /// Moves a battery from the player's inventory into the slot (the old one goes back).
     public bool EquipBattery(BatteryItem b)
     {

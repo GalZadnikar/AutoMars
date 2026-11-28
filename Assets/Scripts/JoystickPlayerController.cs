@@ -52,7 +52,7 @@ public class JoystickPlayerController : MonoBehaviour
     Vector2 ReadInput()
     {
         RawInput = ReadRaw();
-        if (UIState.ModalOpen || UIState.BuildMode || PlayerHealth.KnockedOut || EnemyLeech.PlayerHeld) return Vector2.zero;   // popup open / build mode (joystick moves the blueprint) / held by a leech: don't move
+        if (UIState.ModalOpen || UIState.BuildMode || UIState.Cinematic || PlayerHealth.KnockedOut || EnemyLeech.PlayerHeld) return Vector2.zero;   // popup open / build mode (joystick moves the blueprint) / held by a leech: don't move
         return RawInput;
     }
 

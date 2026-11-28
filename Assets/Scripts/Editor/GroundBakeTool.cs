@@ -43,6 +43,20 @@ public static class GroundBakeTool
             piles.Add(tp);
         }
 
+        // upgrade outposts (OutpostSite): a round pad under the whole plot
+        var sites = new List<OutpostSite>();
+        var siteTargets = new List<float>();
+        foreach (var os in Object.FindObjectsByType<OutpostSite>(FindObjectsSortMode.None))
+        {
+            if (!os.levelGround) continue;
+            float r = os.LevelRadius;
+            var c = os.transform.position;
+            float target = GroundLeveler.PadHeightRound(c, r);
+            pads.Add(new LowPolyGround.BakedPad { center = c, half = new Vector2(r, r), round = true, target = target });
+            sites.Add(os);
+            siteTargets.Add(target);
+        }
+
         ground.bakedPads = pads;
         ground.Build();   // applies the pads
         EditorUtility.SetDirty(ground);
@@ -72,12 +86,20 @@ public static class GroundBakeTool
             Dirty(tp); Dirty(tp.transform);
             if (b != null) Dirty(b);
         }
+        for (int i = 0; i < sites.Count; i++)
+        {
+            var t = sites[i].transform;
+            Undo.RecordObject(t, "Bake Ground");
+            t.position = new Vector3(t.position.x, siteTargets[i], t.position.z);
+            Dirty(t);
+            if (sites[i].sandCover != null) sites[i].sandCover.Build();   // the sand lies on the flat pad
+        }
         foreach (var ring in Object.FindObjectsByType<GroundRing>(FindObjectsInactive.Include, FindObjectsSortMode.None)) ring.Rebuild();
 
         var scene = EditorSceneManager.GetActiveScene();
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
-        Debug.Log("Ground leveling baked: " + buildings.Count + " building(s), " + piles.Count + " trash pile(s). Run it again after moving one.");
+        Debug.Log("Ground leveling baked: " + buildings.Count + " building(s), " + piles.Count + " trash pile(s), " + sites.Count + " outpost(s). Run it again after moving one.");
     }
 
     [MenuItem("Tools/Trash Game/Clear Baked Ground Leveling")]

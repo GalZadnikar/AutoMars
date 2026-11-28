@@ -19,9 +19,12 @@ public class PlayerWeapon : MonoBehaviour
     public static float HitKnockScale { get; private set; } = 1f;
     /// HUD layout B (bottom bar): the player has two weapon slots and a pickup fills the empty one first.
     public static bool TwoSlots;
+    /// Weapon level (WeaponProgress, bought at the Armory outpost): every hit's damage is multiplied by DamageScale,
+    /// and a reload takes ReloadTimeScale of the weapon's own reload time.
+    public static float DamageScale = 1f, ReloadTimeScale = 1f;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { Instance = null; HitKnockScale = 1f; TwoSlots = false; }
+    static void ResetStatics() { Instance = null; HitKnockScale = 1f; TwoSlots = false; DamageScale = 1f; ReloadTimeScale = 1f; }
 
     [Header("Weapon")]
     [Tooltip("The weapon he has now (empty = none: the HUD tile is hidden). A pickup on the ground swaps it")]
@@ -69,7 +72,7 @@ public class PlayerWeapon : MonoBehaviour
     public float Range => weapon != null ? weapon.range : 0f;
     public bool Reloading { get; private set; }
     /// 0 at the start of a reload, 1 when it is done (1 while not reloading).
-    public float ReloadProgress => Reloading && weapon != null && weapon.reloadTime > 0f ? Mathf.Clamp01(reloadT / weapon.reloadTime) : 1f;
+    public float ReloadProgress => Reloading && weapon != null && weapon.reloadTime > 0f ? Mathf.Clamp01(reloadT / (weapon.reloadTime * ReloadTimeScale)) : 1f;
     /// The weapon is the tool in the player's hands (set by PlayerTools).
     public bool InHands { get; private set; }
     public Health Target => target;
@@ -265,7 +268,7 @@ public class PlayerWeapon : MonoBehaviour
         if (Reloading)
         {
             reloadT += dt;
-            if (reloadT >= weapon.reloadTime)
+            if (reloadT >= weapon.reloadTime * ReloadTimeScale)
             {
                 Reloading = false;
                 Ammo = weapon.magazine;
@@ -416,6 +419,7 @@ public class PlayerWeapon : MonoBehaviour
     public bool DealHit(WeaponDef def, Health h, float damage, Vector3 point, Vector3 dir, Vector3 from, float knock)
     {
         if (h == null || h.IsDead || !h.isActiveAndEnabled) return false;
+        if (!Mathf.Approximately(DamageScale, 1f)) damage = Mathf.Max(1f, Mathf.Round(damage * DamageScale));   // weapon level
         Vector3 flat = dir; flat.y = 0f;
         flat = flat.sqrMagnitude > 0.0001f ? flat.normalized : transform.forward;
         bool killed;

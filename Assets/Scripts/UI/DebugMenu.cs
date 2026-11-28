@@ -151,6 +151,19 @@ public class DebugMenu : MonoBehaviour
         Btn("+100 MATS", g, () => AddMats(100));
         Btn("+1000 MATS", g, () => AddMats(1000));
         Btn("ZERO MATS", g, () => { var e = Economy.Instance; if (e != null) e.TrySpend(e.materials); }, Danger);
+        Btn("+100 STONE", g, () => { if (Economy.Instance != null) Economy.Instance.Add(ResourceKind.Stone, 100); });
+        Btn("ZERO STONE", g, () => { var e = Economy.Instance; if (e != null) e.TrySpend(ResourceKind.Stone, e.stone); }, Danger);
+
+        // the levels the outposts sell, for free and without an outpost (the labels show the level now)
+        g = Section(p, "TOOL + WEAPON LEVELS (FREE)");
+        Live(Btn("SHOVEL +1", g, () => StepTool(ToolKind.Shovel, 1)), () => "SHOVEL +1" + ToolLv(ToolKind.Shovel));
+        Live(Btn("PICKAXE +1", g, () => StepTool(ToolKind.Pickaxe, 1)), () => "PICKAXE +1" + ToolLv(ToolKind.Pickaxe));
+        Live(Btn("WEAPON +1", g, () => StepWeapon(1)), () => "WEAPON +1" + WeaponLv());
+        Btn("SHOVEL -1", g, () => StepTool(ToolKind.Shovel, -1));
+        Btn("PICKAXE -1", g, () => StepTool(ToolKind.Pickaxe, -1));
+        Btn("WEAPON -1", g, () => StepWeapon(-1));
+        Btn("ALL MAX", g, () => SetAllLevels(true));
+        Btn("ALL LV 1", g, () => SetAllLevels(false), Danger);
 
         g = Section(p, "NEAREST FACTORY");
         Btn("LEVEL +1", g, () => WithUpgrades(u => u.DevSetLevel(u.Level + 1)));
@@ -292,7 +305,9 @@ public class DebugMenu : MonoBehaviour
         }).GetComponentInChildren<TMP_Text>();
     }
 
-void BuildWorldTab(RectTransform p)
+    int outpostTp = -1;
+
+    void BuildWorldTab(RectTransform p)
     {
         var g = Section(p, "TELEPORT");
         Btn("TP FACTORY", g, () => Teleport(Fac() != null ? Fac().transform : null, -4f));
@@ -312,6 +327,22 @@ void BuildWorldTab(RectTransform p)
             fog.Refresh();
             fogLabel.text = fog.revealAll ? "REVEAL MAP: ON" : "REVEAL MAP: OFF";
         }).GetComponentInChildren<TMP_Text>();
+
+        // upgrade outposts (OutpostSite): buried -> ruin -> repaired, without digging or paying
+        g = Section(p, "OUTPOSTS");
+        Btn("NEXT STATE (ALL)", g, () => { foreach (var o in OutpostSite.All.ToArray()) if (o != null) o.DevAdvance(); });
+        Btn("TP NEXT OUTPOST", g, () =>
+        {
+            if (OutpostSite.All.Count == 0) return;
+            outpostTp = (outpostTp + 1) % OutpostSite.All.Count;
+            var o = OutpostSite.All[outpostTp];
+            if (o != null && PlayerHealth.Instance != null) PlayerHealth.Instance.Teleport(o.ToWorld(new Vector3(0f, 0.3f, -o.padSize.y * 0.5f - 0.6f)));
+        });
+
+        // game flow (Intro scene -> crash arrival): replay it, and a crystal for the wrecked ship
+        g = Section(p, "GAME FLOW");
+        Btn("PLAY INTRO", g, () => { Time.timeScale = 1f; GameFlow.RestartIntro(); });
+        Btn("+1 CRYSTAL", g, () => { KeyItems.AddCrystals(1); GameToast.Show("+1 CRYSTAL (" + KeyItems.Crystals + ")", new Color(0.8f, 0.6f, 1f)); });
 
         g = Section(p, "AIR (UNPLUG TRIP)");
         // UNPLUG ON = the pipe pops off at full stretch and the air counts down; OFF = the old snap back
@@ -520,6 +551,86 @@ void BuildWorldTab(RectTransform p)
 
     static void AddMats(int n) { if (Economy.Instance != null) Economy.Instance.AddMaterials(n); }
 
+    // ------------------------------------------------------------------ tool / weapon levels
+
+    // buttons whose text shows a level; refreshed while the panel is open
+    readonly List<KeyValuePair<TMP_Text, Func<string>>> live = new List<KeyValuePair<TMP_Text, Func<string>>>();
+
+    void Live(Button b, Func<string> text)
+    {
+        var t = b.GetComponentInChildren<TMP_Text>();
+        if (t == null) return;
+        live.Add(new KeyValuePair<TMP_Text, Func<string>>(t, text));
+        t.text = text();
+    }
+
+    void RefreshLive()
+    {
+        foreach (var kv in live)
+            if (kv.Key != null) kv.Key.text = kv.Value();
+    }
+
+    static string Lv(int lv, int max) => "\n<size=72%>LV " + lv + "/" + max + "</size>";
+
+    static string ToolLv(ToolKind k)
+    {
+        var tp = ToolProgress.Instance;
+        return tp != null ? Lv(tp.Level(k), tp.MaxLevel(k)) : "";
+    }
+
+    static string WeaponLv()
+    {
+        var wp = WeaponProgress.Instance;
+        return wp != null ? Lv(wp.level, wp.MaxLevel) : "";
+    }
+
+    // the weapon level lives on the player; a scene built before the Armory outpost doesn't have it yet
+    static WeaponProgress Wp()
+    {
+        if (WeaponProgress.Instance != null) return WeaponProgress.Instance;
+        var pw = PlayerWeapon.Instance;
+        return pw != null ? pw.gameObject.AddComponent<WeaponProgress>() : null;
+    }
+
+    static readonly Color LevelUp = new Color(0.61f, 1f, 0.42f), LevelSame = new Color(0.85f, 0.85f, 0.85f);
+
+    void StepTool(ToolKind k, int delta)
+    {
+        var tp = ToolProgress.Instance;
+        if (tp == null) { GameToast.Show("NO TOOL LEVELS IN THIS SCENE", LevelSame); return; }
+        int from = tp.Level(k);
+        tp.SetLevel(k, from + delta);
+        int to = tp.Level(k);
+        if (to == from) GameToast.Show(ToolProgress.Name(k) + (delta > 0 ? " IS MAX" : " IS LVL 1"), LevelSame);
+        else GameToast.Show(ToolProgress.Name(k) + " LVL " + to, LevelUp);
+        RefreshLive();
+    }
+
+    void StepWeapon(int delta)
+    {
+        var wp = Wp();
+        if (wp == null) { GameToast.Show("NO WEAPON SLOT IN THIS SCENE", LevelSame); return; }
+        int from = wp.level;
+        wp.SetLevel(from + delta);
+        if (wp.level == from) GameToast.Show(delta > 0 ? "WEAPON IS MAX" : "WEAPON IS LVL 1", LevelSame);
+        else GameToast.Show("WEAPON LVL " + wp.level, LevelUp);
+        RefreshLive();
+    }
+
+    void SetAllLevels(bool max)
+    {
+        var tp = ToolProgress.Instance;
+        if (tp != null)
+        {
+            tp.SetLevel(ToolKind.Shovel, max ? tp.MaxLevel(ToolKind.Shovel) : 1);
+            tp.SetLevel(ToolKind.Pickaxe, max ? tp.MaxLevel(ToolKind.Pickaxe) : 1);
+        }
+        var wp = Wp();
+        if (wp != null) wp.SetLevel(max ? wp.MaxLevel : 1);
+        GameToast.Show(max ? "SHOVEL, PICKAXE, WEAPON MAX" : "SHOVEL, PICKAXE, WEAPON LVL 1", max ? LevelUp : LevelSame);
+        RefreshLive();
+    }
+
     static void WithUpgrades(Action<BuildingUpgrades> a)
     {
         var f = Fac();
@@ -597,6 +708,7 @@ void BuildWorldTab(RectTransform p)
         infoT -= Time.unscaledDeltaTime;
         if (infoT > 0f) return;
         infoT = 0.4f;
+        RefreshLive();   // levels bought at an outpost show up too
 
         int total = ScoutBot.All.Count, dead = 0, charging = 0, idle = 0;
         foreach (var b in ScoutBot.All)
