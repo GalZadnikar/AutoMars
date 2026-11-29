@@ -80,7 +80,34 @@ public class Minimap : MonoBehaviour
     RectTransform goalIcon;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetGoal() { Goal = null; }
+    static void ResetGoal() { Goal = null; AreaTexture = null; Pins.Clear(); }
+
+    // ---------------- area mode (a cave) ----------------
+    // While AreaTexture is set the map shows that picture (the cave's tunnels, baked by CaveMap) at AreaRect
+    // (world x/z), the level border follows AreaRect, and markers outside AreaRect (the surface) are hidden.
+    // Pins are extra icons (the cave exit, the diamond), optionally pinned to the edge of the map.
+
+    /// One extra icon on the map.
+    public class Pin
+    {
+        public Transform target;
+        public Color color = Color.white;
+        /// A letter on a round tile (like the base's H); empty = a plain diamond.
+        public string letter;
+        public float size = 32f;
+        public bool pinToEdge = true;
+        public bool pulse;
+        /// null = always shown
+        public System.Func<bool> visible;
+    }
+
+    public static Texture AreaTexture;
+    public static Rect AreaRect;
+    public static readonly List<Pin> Pins = new List<Pin>();
+
+    RawImage areaImage;
+    readonly Dictionary<Pin, RectTransform> pinIcons = new Dictionary<Pin, RectTransform>();
+    readonly List<Pin> pinsGone = new List<Pin>();
 
     void Awake()
     {
@@ -110,6 +137,12 @@ public class Minimap : MonoBehaviour
         content = NewRect("Content", viewport);
         content.anchorMin = content.anchorMax = new Vector2(0.5f, 0.5f);
         content.sizeDelta = Vector2.zero;
+
+        var areaGo = new GameObject("AreaLayout", typeof(RectTransform));
+        areaGo.transform.SetParent(content, false);
+        areaImage = areaGo.AddComponent<RawImage>();
+        areaImage.raycastTarget = false;
+        areaImage.enabled = false;
 
         var frame = NewImage("Frame", transform, sRoundFrame, borderColor);
         frame.type = Image.Type.Sliced;
@@ -232,6 +265,19 @@ public class Minimap : MonoBehaviour
         content.localRotation = Quaternion.Euler(0f, 0f, yaw);
         Quaternion upright = Quaternion.Euler(0f, 0f, -yaw);
 
+        bool area = AreaTexture != null;
+        if (areaImage != null)
+        {
+            if (areaImage.enabled != area) areaImage.enabled = area;
+            if (area)
+            {
+                if (areaImage.texture != AreaTexture) areaImage.texture = AreaTexture;
+                areaImage.rectTransform.anchoredPosition = (AreaRect.center - MapCenter) * Scale;
+                areaImage.rectTransform.sizeDelta = AreaRect.size * Scale;
+            }
+        }
+        UpdatePins(yaw, upright);
+
         toRemove.Clear();
         foreach (var kv in markers)
         {
@@ -253,6 +299,7 @@ public class Minimap : MonoBehaviour
             }
 
             if (m.kind == Kind.Home) visible &= BaseDiscovery.Known(m.source);   // not found yet
+            if (area) { var wp = m.source.transform.position; visible &= AreaRect.Contains(new Vector2(wp.x, wp.z)); }   // in a cave: no surface things
 
             if (m.kind == Kind.Enemy && FogOfWar.Instance != null)
                 visible &= FogOfWar.Instance.IsVisible(m.source.transform.position);   // red dot only while in sight
@@ -350,6 +397,7 @@ public class Minimap : MonoBehaviour
 
         if (levelBorder != null)
         {
+            if (levelBorder.gameObject.activeSelf == area) levelBorder.gameObject.SetActive(!area);   // the cave picture has its own walls
             levelBorder.anchoredPosition = (worldCenter - MapCenter) * Scale;
             levelBorder.sizeDelta = worldSize * Scale;
         }
@@ -359,6 +407,57 @@ public class Minimap : MonoBehaviour
             playerIcon.anchoredPosition = WorldToMap(player.position);
             playerIcon.localRotation = Quaternion.Euler(0f, 0f, -player.eulerAngles.y);
         }
+    }
+
+    void UpdatePins(float yaw, Quaternion upright)
+    {
+        pinsGone.Clear();
+        foreach (var kv in pinIcons) if (!Pins.Contains(kv.Key)) pinsGone.Add(kv.Key);
+        foreach (var p in pinsGone) { if (pinIcons[p] != null) Destroy(pinIcons[p].gameObject); pinIcons.Remove(p); }
+
+        foreach (var p in Pins)
+        {
+            if (!pinIcons.TryGetValue(p, out var icon) || icon == null) { icon = MakePinIcon(p); pinIcons[p] = icon; }
+            bool on = p.target != null && (p.visible == null || p.visible());
+            if (icon.gameObject.activeSelf != on) icon.gameObject.SetActive(on);
+            if (!on) continue;
+            Vector2 pos = WorldToMap(p.target.position);
+            if (p.pinToEdge)
+            {
+                Vector2 v = Rotate(pos, yaw);
+                float hx = viewport.rect.width * 0.5f - p.size * 0.55f;
+                float hy = viewport.rect.height * 0.5f - p.size * 0.55f;
+                float k = Mathf.Max(Mathf.Abs(v.x) / hx, Mathf.Abs(v.y) / hy);
+                if (k > 1f) pos = Rotate(v / k, -yaw);
+            }
+            icon.anchoredPosition = pos;
+            icon.localRotation = upright;
+            icon.localScale = Vector3.one * (p.pulse ? 1f + 0.15f * Mathf.Sin(Time.unscaledTime * 5f) : 1f);
+        }
+        if (playerIcon != null) playerIcon.SetAsLastSibling();
+    }
+
+    RectTransform MakePinIcon(Pin p)
+    {
+        bool tile = !string.IsNullOrEmpty(p.letter);
+        var img = NewImage("Pin", content, tile ? sRoundFill : sDiamond, p.color);
+        if (tile) img.type = Image.Type.Sliced;
+        img.rectTransform.sizeDelta = Vector2.one * p.size;
+        AddOutline(img);
+        if (tile)
+        {
+            var go = new GameObject("Letter", typeof(RectTransform));
+            go.transform.SetParent(img.transform, false);
+            var t = go.AddComponent<TextMeshProUGUI>();
+            t.text = p.letter;
+            t.fontSize = p.size * 0.62f;
+            t.fontStyle = FontStyles.Bold;
+            t.alignment = TextAlignmentOptions.Center;
+            t.color = new Color(0.08f, 0.08f, 0.08f);
+            t.raycastTarget = false;
+            Stretch((RectTransform)go.transform, 0f);
+        }
+        return img.rectTransform;
     }
 
     float Scale => viewport.rect.width / Mathf.Max(1f, followPlayer ? viewSize : Mathf.Max(worldSize.x, worldSize.y));

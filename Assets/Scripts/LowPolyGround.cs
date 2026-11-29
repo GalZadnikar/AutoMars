@@ -140,9 +140,10 @@ float Crater(float x, float z)
     {
         GroundZone.Changed -= ZonesChanged; GroundZone.Changed += ZonesChanged;
         Build();
+        GroundUtil.Refresh();   // more than one ground can be loaded (cave scenes)
     }
 
-    void OnDisable() => GroundZone.Changed -= ZonesChanged;
+    void OnDisable() { GroundZone.Changed -= ZonesChanged; GroundUtil.Refresh(); }
 
     bool rebuildQueued;
     /// A CraterZone / HeightZone was moved or edited: rebuild once (edit mode only; zones don't move in play).

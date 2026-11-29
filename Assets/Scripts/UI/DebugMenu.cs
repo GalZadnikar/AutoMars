@@ -161,6 +161,13 @@ public class DebugMenu : MonoBehaviour
         Btn("PLAY INTRO", g, () => { Time.timeScale = 1f; GameFlow.RestartIntro(); });
         Btn("+1 CRYSTAL", g, () => { KeyItems.AddCrystals(1); GameToast.Show("+1 CRYSTAL (" + KeyItems.Crystals + ")", new Color(0.8f, 0.6f, 1f)); });
         Btn("BUILD OUTPOSTS", g, () => { foreach (var o in OutpostSite.All.ToArray()) if (o != null) o.CompleteNow(); });
+
+        // caves (CaveTrip): go down / come up without walking to the entrance, skip the calm
+        g = Section(p, "CAVE");
+        Btn("ENTER CAVE", g, () => { Time.timeScale = 1f; CaveTrip.Enter(CavePortal.All.Find(c => c != null && c.kind == CavePortal.Kind.Entrance)); });
+        Btn("EXIT CAVE", g, () => { Time.timeScale = 1f; CaveTrip.Exit(); });
+        Btn("NEXT WAVE NOW", g, () => CaveWaves.StartNextNow());
+        Btn("TAKE CAVE DIAMOND", g, () => { if (CaveWaves.Instance != null) { CaveTrip.HasDiamond = true; CaveWaves.Instance.StartEscape(); } });
     }
 
     void BuildGameTab(RectTransform p)

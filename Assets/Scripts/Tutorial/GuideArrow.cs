@@ -41,16 +41,58 @@ public class GuideArrow : MonoBehaviour
     public static void Point(Transform target, float arriveRadius = 1.5f)
     {
         if (target == null) { Clear(); return; }
+        if (overriding) { Keep(target, target.position, arriveRadius); return; }
         Get().Set(target, target.position, arriveRadius);
     }
 
-    public static void Point(Vector3 worldPoint, float arriveRadius = 1.5f) => Get().Set(null, worldPoint, arriveRadius);
+    public static void Point(Vector3 worldPoint, float arriveRadius = 1.5f)
+    {
+        if (overriding) { Keep(null, worldPoint, arriveRadius); return; }
+        Get().Set(null, worldPoint, arriveRadius);
+    }
 
     public static void Clear()
     {
+        if (overriding) { keptOn = false; return; }
         Minimap.Goal = null;
         if (instance != null) instance.on = false;
     }
+
+    // ---- override: something else (a cave) owns the arrow for a while; the tutorial's Point / Clear calls
+    // are remembered meanwhile and put back by EndOverride.
+    static bool overriding, keptOn;
+    static Transform keptTarget;
+    static Vector3 keptPoint;
+    static float keptRadius;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetOverride() { overriding = false; keptOn = false; keptTarget = null; }
+
+    public static bool Overriding => overriding;
+
+    /// Take the arrow over: point at `target` (null = show nothing).
+    public static void Override(Transform target, float arriveRadius = 1.5f)
+    {
+        if (!overriding)
+        {
+            keptOn = instance != null && instance.on;
+            if (keptOn) { keptTarget = instance.target; keptPoint = instance.point; keptRadius = instance.radius; }
+            overriding = true;
+        }
+        if (target == null) { Minimap.Goal = null; if (instance != null) instance.on = false; }
+        else Get().Set(target, target.position, arriveRadius);
+    }
+
+    /// Give the arrow back to whoever used it before (shows what they asked for meanwhile).
+    public static void EndOverride()
+    {
+        if (!overriding) return;
+        overriding = false;
+        if (keptOn && (keptTarget != null || keptPoint != Vector3.zero)) Get().Set(keptTarget, keptTarget != null ? keptTarget.position : keptPoint, keptRadius);
+        else Clear();
+    }
+
+    static void Keep(Transform t, Vector3 p, float r) { keptOn = true; keptTarget = t; keptPoint = p; keptRadius = r; }
 
     static GuideArrow Get()
     {
