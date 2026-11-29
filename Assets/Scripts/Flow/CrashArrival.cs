@@ -104,6 +104,7 @@ public class CrashArrival : MonoBehaviour
     bool pipeWasDisabled, airWasEnabled;
     AirSupply air;
     FogOfWar fog;
+    FogRevealer shipEye;
     Color fogColor;
     float fogExplored;
     // crash dressing
@@ -133,7 +134,7 @@ public class CrashArrival : MonoBehaviour
     void OnDestroy()
     {
         if (Active) { Active = false; UIState.Cinematic = false; }
-        if (enabled && !done) PipeTether.Disabled = pipeWasDisabled;
+        if (enabled && !done) { PipeTether.Disabled = pipeWasDisabled; if (shipEye != null) shipEye.enabled = true; }
         CrashFX.ExtraHeight = null;   // left mid-way (scene unloaded / play stopped)
     }
 
@@ -173,6 +174,9 @@ public class CrashArrival : MonoBehaviour
         air = player.GetComponent<AirSupply>();
         if (air != null) { airWasEnabled = air.enabled; air.enabled = false; }
         fog = FogOfWar.Instance;
+        // the falling ship would light (and, with the pipe off, remember) a band along its whole flight path
+        shipEye = ship.GetComponent<FogRevealer>();
+        if (shipEye != null) shipEye.enabled = false;
         if (fog != null)
         {
             fogColor = fog.fogColor; fogExplored = fog.exploredBrightness;
@@ -366,6 +370,7 @@ public class CrashArrival : MonoBehaviour
         if (controller != null) controller.enabled = true;
         PipeTether.Disabled = pipeWasDisabled;
         if (air != null) air.enabled = airWasEnabled;
+        if (shipEye != null) shipEye.enabled = true;
         Active = false;
         UIState.Cinematic = false;
         CinematicOverlay.Skip(null);

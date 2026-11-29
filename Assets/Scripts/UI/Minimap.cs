@@ -73,6 +73,15 @@ public class Minimap : MonoBehaviour
 
     static Sprite sCircle, sRoundFill, sRoundFrame, sArrow, sDiamond, sRing;
 
+    /// A point to walk to (the GuideArrow sets it): a pulsing diamond, pinned to the edge of the map while it is outside.
+    public static Vector3? Goal;
+    public Color goalColor = new Color(1f, 0.84f, 0.29f);
+    public float goalSize = 30f;
+    RectTransform goalIcon;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetGoal() { Goal = null; }
+
     void Awake()
     {
         BuildSprites();
@@ -130,6 +139,12 @@ public class Minimap : MonoBehaviour
             rangeFill.gameObject.SetActive(false);
             rangeRing.gameObject.SetActive(false);
         }
+
+        var gi = NewImage("GoalIcon", content, sDiamond, goalColor);
+        goalIcon = gi.rectTransform;
+        goalIcon.sizeDelta = Vector2.one * goalSize;
+        AddOutline(gi);
+        goalIcon.gameObject.SetActive(false);
 
         var pi = NewImage("PlayerIcon", content, sArrow, playerColor);
         playerIcon = pi.rectTransform;
@@ -237,6 +252,8 @@ public class Minimap : MonoBehaviour
                 m.image.color = bot.IsDown ? deadBotColor : bot.Program != null ? bot.Program.color : botColor;
             }
 
+            if (m.kind == Kind.Home) visible &= BaseDiscovery.Known(m.source);   // not found yet
+
             if (m.kind == Kind.Enemy && FogOfWar.Instance != null)
                 visible &= FogOfWar.Instance.IsVisible(m.source.transform.position);   // red dot only while in sight
 
@@ -311,6 +328,24 @@ public class Minimap : MonoBehaviour
             }
             for (int i = Mathf.Max(1, used); i < netRings.Count; i++)
                 if (netRings[i].gameObject.activeSelf) { netRings[i].gameObject.SetActive(false); netFills[i].gameObject.SetActive(false); }
+        }
+
+        if (goalIcon != null)
+        {
+            bool on = Goal.HasValue;
+            if (goalIcon.gameObject.activeSelf != on) goalIcon.gameObject.SetActive(on);
+            if (on)
+            {
+                Vector2 pos = WorldToMap(Goal.Value);
+                Vector2 v = Rotate(pos, yaw);
+                float hx = viewport.rect.width * 0.5f - goalSize * 0.55f;
+                float hy = viewport.rect.height * 0.5f - goalSize * 0.55f;
+                float k = Mathf.Max(Mathf.Abs(v.x) / hx, Mathf.Abs(v.y) / hy);
+                if (k > 1f) pos = Rotate(v / k, -yaw);
+                goalIcon.anchoredPosition = pos;
+                goalIcon.localRotation = upright;
+                goalIcon.localScale = Vector3.one * (1f + 0.18f * Mathf.Sin(Time.unscaledTime * 5f));
+            }
         }
 
         if (levelBorder != null)

@@ -181,7 +181,8 @@ public class FogOfWar : MonoBehaviour
         // what is seen is remembered as explored, but (with the pipe) only inside the pipe range: outside it the
         // ground is lit while somebody looks at it and dark again afterwards
         var pipe = rememberOnlyInsidePipeRange ? PipeTether.Instance : null;
-        bool limited = pipe != null && pipe.Active;
+        bool limited = pipe != null && pipe.LimitsMemory;   // also with the start pack on: the path walked goes dark again
+        if (limited) pipe.PrepareCoverage();
         Vector2 org = Origin;
         float cellX = worldSize.x / res, cellZ = worldSize.y / res;
         for (int i = 0; i < visible.Length; i++)

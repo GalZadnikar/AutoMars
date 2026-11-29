@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 
-public enum OutpostKind { Shovel, Pickaxe, Weapon, Player }
+public enum OutpostKind { Shovel, Pickaxe, Weapon, Player, Building }
 public enum OutpostState { Buried, Ruin, Repairing, Built }
 
 /// One upgrade building of the camp (shovel, pickaxe, weapon or the player himself). It goes through four states:
@@ -11,6 +11,10 @@ public enum OutpostState { Buried, Ruin, Repairing, Built }
 ///               the REPAIR popup (OutpostPanel) with what it costs.
 ///   Repairing - paid: scaffolding goes up around the plot, a bar counts down, the broken parts are cleared away.
 ///   Built     - the outpost with its keeper behind the counter. Standing in front of it brings up the UPGRADE popup.
+/// Kind Building = a plain building (the brick maker): same buried / ruin / repair steps, but no keeper and no upgrade
+/// popup once it stands; the finished `building` does its own work.
+/// During the repair a blueprint (hologram) of the building assembles itself part by part, bottom to top, inside the
+/// scaffolding; at the end the real building replaces it.
 /// The models (outline, ruin, building ...) are plain child objects made by Tools > AutoMars > Outposts; this script
 /// only switches them on and off, so they can be rearranged or replaced by hand.
 public class OutpostSite : MonoBehaviour
@@ -18,7 +22,7 @@ public class OutpostSite : MonoBehaviour
     public static readonly List<OutpostSite> All = new List<OutpostSite>();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { All.Clear(); white = null; }
+    static void ResetStatics() { All.Clear(); white = null; Repaired = null; }
 
     [Header("What it is")]
     public OutpostKind kind;
@@ -29,6 +33,17 @@ public class OutpostSite : MonoBehaviour
     [Header("Repair (ruin -> building)")]
     public int sandCost = 30;
     public int stoneCost;
+    [Tooltip("Coins the repair costs (on top of sand / stone)")]
+    public int coinCost;
+    [Tooltip("Kind Building: the second line of the ruin popup (what it is for)")]
+    public string purpose = "Repair it to use it again";
+    [Tooltip("Scaffolding fences go up around the plot during the repair")]
+    public bool useScaffold = true;
+    [Tooltip("A hologram of the building assembles itself during the repair")]
+    public bool blueprint = true;
+    public Color blueprintColor = new Color(0.4f, 0.85f, 1f);
+    [Tooltip("Parts of the building left out of the blueprint (by name)")]
+    public string[] blueprintSkip = { "Hopper_Sand", "Brick", "Pad Label" };
     [Tooltip("Seconds the repair takes after it is paid")]
     public float repairTime = 6f;
 
@@ -99,6 +114,8 @@ public class OutpostSite : MonoBehaviour
     // ------------------------------------------------------------------ lookups
 
     static bool IsTool(OutpostKind k) => k == OutpostKind.Shovel || k == OutpostKind.Pickaxe;
+    /// Has an upgrade popup once it stands (not a plain building).
+    public bool Offers => kind != OutpostKind.Building;
 
     /// The scene has outposts for the tools: they are upgraded there, and the base's own tool panel stays away.
     public static bool OwnsToolUpgrades
@@ -148,7 +165,7 @@ public class OutpostSite : MonoBehaviour
 
     public bool InZone(Vector3 worldPos)
     {
-        if (state != OutpostState.Ruin && state != OutpostState.Built) return false;
+        if (state != OutpostState.Ruin && (state != OutpostState.Built || !Offers)) return false;
         float m = state == OutpostState.Built ? builtMargin : ruinMargin;
         Vector3 l = ToLocal(worldPos);
         return Mathf.Abs(l.x) <= padSize.x * 0.5f + m && Mathf.Abs(l.z) <= padSize.y * 0.5f + m;
@@ -230,7 +247,7 @@ public class OutpostSite : MonoBehaviour
         {
             if (BuildMode.FreeBuild) return true;
             var e = Economy.Instance;
-            return e != null && e.Get(ResourceKind.Sand) >= sandCost && e.Get(ResourceKind.Stone) >= stoneCost;
+            return e != null && e.Get(ResourceKind.Sand) >= sandCost && e.Get(ResourceKind.Stone) >= stoneCost && e.Get(ResourceKind.Coins) >= coinCost;
         }
     }
 
@@ -243,6 +260,7 @@ public class OutpostSite : MonoBehaviour
             var e = Economy.Instance;
             e.TrySpend(ResourceKind.Sand, sandCost);
             e.TrySpend(ResourceKind.Stone, stoneCost);
+            e.TrySpend(ResourceKind.Coins, coinCost);
         }
         BeginRepair();
         return true;
@@ -261,7 +279,8 @@ public class OutpostSite : MonoBehaviour
             ruinScales = new Vector3[n];
             for (int i = 0; i < n; i++) ruinScales[i] = ruin.transform.GetChild(i).localScale;
         }
-        BuildScaffold();
+        if (useScaffold) BuildScaffold();
+        if (blueprint) BuildBlueprint();
         BuildProgress();
         OutpostFX.Puff(transform.position + Vector3.up * 0.5f, 1.3f, OutpostFX.Dust, 10);
     }
@@ -299,6 +318,20 @@ public class OutpostSite : MonoBehaviour
             }
         }
 
+        // the blueprint puts itself together, bottom to top
+        if (bpParts != null)
+        {
+            for (int i = 0; i < bpParts.Count; i++)
+            {
+                var p = bpParts[i];
+                if (p.t == null) continue;
+                float a = Mathf.Clamp01((k - p.at) / 0.1f);
+                if (a > 0f && !p.shown) { p.shown = true; bpParts[i] = p; if (Random.value < 0.35f) OutpostFX.Sparkle(p.t.position, blueprintColor, 0.3f, 4); }
+                p.t.localScale = a <= 0f ? Vector3.zero : p.scale * EaseOutBack(a);
+            }
+            if (bpMat != null) bpMat.color = new Color(blueprintColor.r, blueprintColor.g, blueprintColor.b, 0.26f + 0.1f * Mathf.Sin(Time.time * 6f));
+        }
+
         // dust of the work going on inside
         puffT -= Time.deltaTime;
         if (puffT <= 0f && k < 0.94f)
@@ -329,6 +362,8 @@ public class OutpostSite : MonoBehaviour
         if (progress != null) Destroy(progress.gameObject);
         scaffold = progress = barFill = null;
         fences = null;
+        if (bpRoot != null) Destroy(bpRoot.gameObject);
+        bpRoot = null; bpParts = null;
         state = OutpostState.Built;
         ApplyState();
         PushPlayerOut();
@@ -339,6 +374,65 @@ public class OutpostSite : MonoBehaviour
         OutpostFX.Confetti(c + Vector3.up * 1.2f, 1.6f);
         if (keeper != null) keeper.Cheer();
         GameToast.Show(displayName + " REPAIRED", color);
+        Repaired?.Invoke(this);
+    }
+
+    /// A site was repaired (its building stands now).
+    public static event System.Action<OutpostSite> Repaired;
+
+    /// Straight to the finished building (debug / skipping the tutorial). The sand on it is taken away.
+    public void CompleteNow()
+    {
+        if (state == OutpostState.Built) return;
+        if (sandCover != null) sandCover.gameObject.SetActive(false);
+        if (moreSand != null) foreach (var m in moreSand) if (m != null) m.gameObject.SetActive(false);
+        if (state != OutpostState.Repairing) { state = OutpostState.Repairing; t = 0f; ApplyState(); }
+        CompleteRepair();
+    }
+
+    void OnDestroy() { if (bpMat != null) Destroy(bpMat); }
+
+    // ------------------------------------------------------------------ blueprint (made on the spot)
+
+    struct BpPart { public Transform t; public Vector3 scale; public float at; public bool shown; }
+    Transform bpRoot;
+    List<BpPart> bpParts;
+    Material bpMat;
+
+    void BuildBlueprint()
+    {
+        if (building == null) return;
+        if (bpMat == null) bpMat = new Material(Shader.Find("Sprites/Default"));
+        bpMat.color = new Color(blueprintColor.r, blueprintColor.g, blueprintColor.b, 0.3f);
+        var g = VisualCopy.Make(building, transform);
+        g.name = "Blueprint";
+        g.SetActive(true);
+        g.transform.SetPositionAndRotation(building.transform.position, building.transform.rotation);
+        g.transform.localScale = building.transform.localScale;
+        bpRoot = g.transform;
+        foreach (var tr in g.GetComponentsInChildren<Transform>(true))
+            if (blueprintSkip != null)
+                foreach (var skip in blueprintSkip)
+                    if (tr != g.transform && tr.name == skip) tr.gameObject.SetActive(false);
+        var parts = new List<Renderer>();
+        foreach (var r in g.GetComponentsInChildren<Renderer>(true))
+        {
+            if (r is ParticleSystemRenderer || r is LineRenderer || !r.gameObject.activeInHierarchy) { r.enabled = false; continue; }
+            var mats = new Material[r.sharedMaterials.Length];
+            for (int i = 0; i < mats.Length; i++) mats[i] = bpMat;
+            r.sharedMaterials = mats;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            parts.Add(r);
+        }
+        // the lowest parts come first
+        parts.Sort((a, b) => a.bounds.min.y.CompareTo(b.bounds.min.y));
+        bpParts = new List<BpPart>();
+        for (int i = 0; i < parts.Count; i++)
+        {
+            var tr = parts[i].transform;
+            bpParts.Add(new BpPart { t = tr, scale = tr.localScale, at = 0.12f + 0.7f * i / Mathf.Max(1, parts.Count - 1) });
+            tr.localScale = Vector3.zero;
+        }
     }
 
     // a player standing where the counter appears is set in front of it
@@ -468,7 +562,7 @@ public class OutpostSite : MonoBehaviour
     void UpdateBadge()
     {
         if (badge == null) return;
-        bool afford = state == OutpostState.Ruin ? CanAffordRepair : state == OutpostState.Built && OutpostOffer.CanAfford(kind);
+        bool afford = state == OutpostState.Ruin ? CanAffordRepair : state == OutpostState.Built && Offers && OutpostOffer.CanAfford(kind);
         bool show = state == OutpostState.Ruin || (state == OutpostState.Built && afford);
         if (badge.gameObject.activeSelf != show)
         {

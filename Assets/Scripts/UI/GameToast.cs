@@ -23,7 +23,7 @@ public class GameToast : MonoBehaviour
             var rt = (RectTransform)go.transform;
             rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f);
             rt.pivot = new Vector2(0.5f, 1f);
-            rt.anchoredPosition = new Vector2(0f, -235f);
+            rt.anchoredPosition = new Vector2(0f, -340f);   // under the minimap and the goal banner
             rt.sizeDelta = new Vector2(1200f, 80f);
             instance = go.AddComponent<GameToast>();
             var tmp = go.AddComponent<TextMeshProUGUI>();

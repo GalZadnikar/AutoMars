@@ -8,6 +8,15 @@ public class HomeBase : MonoBehaviour
 {
     public static readonly List<HomeBase> All = new List<HomeBase>();
 
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { SandBlocked = false; }
+
+    [Tooltip("Sand the player brings is unloaded here (pays sand). Off = only a brick maker takes sand")]
+    public bool takesSand = true;
+    /// Tutorial: no base takes sand right now (it has to go into the brick maker).
+    public static bool SandBlocked;
+    public bool TakesSand => takesSand && !SandBlocked;
+
     public float radius = 3.5f;
     [Tooltip("Where dropped trash flies to")]
     public Transform intake;

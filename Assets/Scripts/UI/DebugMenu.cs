@@ -53,7 +53,7 @@ public class DebugMenu : MonoBehaviour
         openButton = b.gameObject;
         var rt = (RectTransform)b.transform;
         rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
-        rt.anchoredPosition = new Vector2(24f, -246f);   // under the stats panel
+        rt.anchoredPosition = new Vector2(24f, -326f);   // under the minimap
         rt.sizeDelta = new Vector2(150f, 62f);
     }
 
@@ -342,6 +342,8 @@ public class DebugMenu : MonoBehaviour
         // game flow (Intro scene -> crash arrival): replay it, and a crystal for the wrecked ship
         g = Section(p, "GAME FLOW");
         Btn("PLAY INTRO", g, () => { Time.timeScale = 1f; GameFlow.RestartIntro(); });
+        Btn("SKIP TUTORIAL", g, () => TutorialFlow.SkipAll());
+        Btn("+10 BRICKS", g, () => { if (Economy.Instance != null) Economy.Instance.Add(ResourceKind.Bricks, 10); });
         Btn("+1 CRYSTAL", g, () => { KeyItems.AddCrystals(1); GameToast.Show("+1 CRYSTAL (" + KeyItems.Crystals + ")", new Color(0.8f, 0.6f, 1f)); });
 
         g = Section(p, "AIR (UNPLUG TRIP)");

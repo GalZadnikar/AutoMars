@@ -176,6 +176,11 @@ public class PipeTether : MonoBehaviour
     public int NextCost => IsMaxLevel ? 0 : upgradeCost[Mathf.Clamp(level - 1, 0, upgradeCost.Length - 1)];
     public float NextRange => rangePerLevel[Mathf.Min(level, rangePerLevel.Length - 1)] + bonusRange;
     public bool Active => !Disabled && !IsPumped && !packWorn && player != null && isActiveAndEnabled;
+    /// The fog remembers seen ground only inside the base circles: true while the pipe or the start pack is in use
+    /// (not with the pump, not while the pipe is switched off).
+    public bool LimitsMemory => !Disabled && !IsPumped && player != null && isActiveAndEnabled;
+    /// Call once before many Coverage() calls: brings the base network up to date.
+    public void PrepareCoverage() => RefreshNetwork();
     /// Wearing the start pack (Start With Pack): the pipe is not used yet.
     public bool PackWorn => packWorn;
     bool packWorn;
@@ -636,6 +641,32 @@ public float Coverage(float x, float z, float margin, float soft)
         pump.transform.SetParent(mount, true);   // follows the back bone (animation)
         Destroy(holder);
         if (toast) GameToast.Show("PORTABLE H2O PUMP EQUIPPED", new Color(0.4f, 0.85f, 1f));
+    }
+
+    /// The start pack breaks (tutorial): it comes off the player's back and from now on the pipe is needed.
+    /// Outside the pipe range that means the same state as after an unplug: on the air tank until a base's pipe
+    /// grabs the player. Returns the pack, now loose in the world (the caller lets it fall / removes it).
+    public GameObject BreakPack()
+    {
+        if (!packWorn) return null;
+        packWorn = false;
+        var p = pump;
+        pump = null;
+        if (p != null) p.transform.SetParent(null, true);
+        netFrame = -1;
+        RefreshNetwork();
+        if (Active && nodes.Count > 0 && DepthInside(player.position) < 0f)
+        {
+            detached = true;
+            catching = false;
+            catchArmed = true;
+            catchPull = false;
+            catchLook = 0f;
+            unplugT = 0f;
+            snapping = false;
+        }
+        OnChanged?.Invoke();
+        return p;
     }
 
     // ------------------------------------------------------------------ player limit

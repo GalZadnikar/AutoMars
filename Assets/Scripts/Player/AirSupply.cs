@@ -13,7 +13,10 @@ public class AirSupply : MonoBehaviour
     public static AirSupply Instance { get; private set; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { Instance = null; }
+    static void ResetStatics() { Instance = null; NoDamage = false; }
+
+    /// Tutorial: with no air left everything looks the same (circle gone, red thump on every heartbeat) but no HP is lost.
+    public static bool NoDamage;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -189,7 +192,11 @@ void Update()
                         GameToast.Show("NO AIR!", lowColor);
                         CombatFX.Hit(transform.position + Vector3.up * 1.2f, Vector3.up, lowColor, 1.4f);   // the bubble pops
                     }
-                    if (beat && health != null) health.Damage(suffocateDamage * Mathf.Max(0.2f, heartbeat), gameObject);
+                    if (beat)
+                    {
+                        if (NoDamage) PlayerHealthHUD.Flash(0.4f);
+                        else if (health != null) health.Damage(suffocateDamage * Mathf.Max(0.2f, heartbeat), gameObject);
+                    }
                 }
             }
         }

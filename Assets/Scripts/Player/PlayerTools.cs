@@ -1,6 +1,6 @@
 using UnityEngine;
 
-public enum PlayerTool { Pickaxe, Gun, Shovel, Weapon }
+public enum PlayerTool { Pickaxe, Gun, Shovel, Weapon, None }
 
 /// What the player holds: the pickaxe (rocks), or his sand tool - the shovel (stage 1) or the suction gun (later).
 /// Only one is out at a time.
@@ -17,6 +17,14 @@ public class PlayerTools : MonoBehaviour
     [Tooltip("The tool used on sand: Shovel at the start of the game, Gun once it is unlocked")]
     public PlayerTool sandTool = PlayerTool.Gun;
     public bool autoSwitch = true;
+
+    [Header("Owned")]
+    [Tooltip("Off = the player has no pickaxe yet (no tile in the HUD, never in the hands)")]
+    public bool hasPickaxe = true;
+    [Tooltip("Off = the player has no sand tool (shovel / suction gun) yet. A ToolPickup gives it")]
+    public bool hasSandTool = true;
+    /// A tool was given or taken away.
+    public event System.Action OwnedChanged;
     [Tooltip("The pickaxe comes out this far before a melee target is in reach (m)")]
     public float pickaxeNear = 2.5f;
     [Tooltip("The gun comes out this far before sand is in its range (m)")]
@@ -53,12 +61,43 @@ public class PlayerTools : MonoBehaviour
         shovel = GetComponent<PlayerShovel>();
         if (weapon == null) weapon = GetComponent<PlayerWeapon>();
         if (gun == null) gun = FindFirstObjectByType<SuctionGun>();
+        if (!Has(tool)) tool = Fallback();
         Apply();
     }
 
-    public void Equip(PlayerTool t) { autoSwitch = false; Set(t); }
+    public void Equip(PlayerTool t) { if (!Has(t)) return; autoSwitch = false; Set(t); }
     public void Toggle() => Equip(tool == PlayerTool.Pickaxe ? sandTool : PlayerTool.Pickaxe);
     public void SetAuto(bool on) => autoSwitch = on;
+
+    /// Does the player own this tool? (None = empty hands, always possible.)
+    public bool Has(PlayerTool t)
+    {
+        switch (t)
+        {
+            case PlayerTool.Pickaxe: return hasPickaxe;
+            case PlayerTool.Weapon: return HasWeapon;
+            case PlayerTool.None: return true;
+            default: return hasSandTool;
+        }
+    }
+
+    /// What he holds when the tool in his hands is not his (any more): the weapon first, then the pickaxe, then the sand tool.
+    PlayerTool Fallback()
+    {
+        if (HasWeapon) return PlayerTool.Weapon;
+        if (hasPickaxe) return PlayerTool.Pickaxe;
+        return hasSandTool ? sandTool : PlayerTool.None;
+    }
+
+    /// The player gets a tool (a ToolPickup): from now on he owns it, and it goes straight into his hands.
+    public void Give(PlayerTool t)
+    {
+        if (t == PlayerTool.None || t == PlayerTool.Weapon) return;
+        if (t == PlayerTool.Pickaxe) hasPickaxe = true;
+        else { hasSandTool = true; sandTool = t; }
+        Set(t);
+        OwnedChanged?.Invoke();
+    }
 
     /// Progression: which tool the player has for sand. If he is holding the old one it is swapped right away.
     public void SetSandTool(PlayerTool t)
@@ -91,13 +130,13 @@ public class PlayerTools : MonoBehaviour
         sinceSwitch += Time.deltaTime;
         if (autoSwitch)
         {
-            if (tool == PlayerTool.Weapon && !HasWeapon) Set(PlayerTool.Pickaxe);
-            else if (tool != PlayerTool.Pickaxe && tool != PlayerTool.Weapon && tool != sandTool) Set(sandTool);   // holding a sand tool he no longer uses
+            if (!Has(tool) || (tool == PlayerTool.None && Fallback() != PlayerTool.None)) Set(Fallback());
+            else if (tool != PlayerTool.Pickaxe && tool != PlayerTool.Weapon && tool != PlayerTool.None && tool != sandTool) Set(sandTool);   // holding a sand tool he no longer uses
             else if (sinceSwitch >= minSwitchTime)
             {
                 if (EnemyNear()) Set(PlayerTool.Weapon);
-                else if (TargetNear()) Set(PlayerTool.Pickaxe);
-                else if (SandNear()) Set(sandTool);
+                else if (hasPickaxe && TargetNear()) Set(PlayerTool.Pickaxe);
+                else if (hasSandTool && SandNear()) Set(sandTool);
             }
         }
         Apply();   // also keeps a gun that was (re)built later in the right state

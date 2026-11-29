@@ -147,8 +147,13 @@ public class SuctionGun : MonoBehaviour
         // empty the tank at home
         Unloading = false;
         if (Stored > 0f)
-            foreach (var h in HomeBase.All)
-                if (h != null && h.InRange(pos)) { Unload(dt, h); Unloading = true; break; }
+        {
+            var input = BrickMaker.InputAt(pos);   // standing in a brick maker's sand ring
+            if (input != null) { Unload(dt, null, input); Unloading = true; }
+            else
+                foreach (var h in HomeBase.All)
+                    if (h != null && h.TakesSand && h.InRange(pos)) { Unload(dt, h); Unloading = true; break; }
+        }
 
         // suck: the long cone, plus a short wide 'mouth' at the feet that keeps the path as wide as the player
         Sucking = false;
@@ -303,7 +308,7 @@ public class SuctionGun : MonoBehaviour
 
     // ------------------------------------------------------------------ unloading
 
-    void Unload(float dt, HomeBase home)
+    void Unload(float dt, HomeBase home, BrickMaker into = null)
     {
         float d = Mathf.Min(Stored, unloadRate * dt);
         float share = Stored > 0f ? d / Stored : 1f;
@@ -322,7 +327,7 @@ public class SuctionGun : MonoBehaviour
         {
             payout -= whole;
             // a base with a brick machine takes the sand into its hopper (the bricks pay when picked up)
-            var maker = BrickMaker.Of(home);
+            var maker = into != null ? into : home != null ? BrickMaker.Of(home) : null;
             if (maker != null) maker.AddSand(whole, Holstered || nozzle == null ? player.position + Vector3.up * 1.1f : nozzle.position);
             else if (Economy.Instance != null) Economy.Instance.AddMaterials(whole);
             PaidOut?.Invoke(whole);

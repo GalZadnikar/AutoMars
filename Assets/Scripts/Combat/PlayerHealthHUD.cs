@@ -24,6 +24,19 @@ public class PlayerHealthHUD : MonoBehaviour
         go.AddComponent<PlayerHealthHUD>();
     }
 
+    /// The HP bar is not shown (tutorial start). The red screen edge and the knock-out screen still work.
+    public static bool BarHidden;
+    static PlayerHealthHUD instance;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { BarHidden = false; instance = null; }
+
+    /// Red flash at the screen edge without any damage (0..1).
+    public static void Flash(float strength)
+    {
+        if (instance != null) instance.edgeK = Mathf.Max(instance.edgeK, Mathf.Clamp01(strength));
+    }
+
     public Vector2 barSize = new Vector2(560f, 30f);
     public float topMargin = 26f;
 
@@ -42,6 +55,7 @@ public class PlayerHealthHUD : MonoBehaviour
 
     void Start()
     {
+        instance = this;
         BuildEdge();
         BuildBar();
         BuildKnockOut();
@@ -119,6 +133,7 @@ public class PlayerHealthHUD : MonoBehaviour
             ph.Health.OnDamaged += OnHit;
             root.gameObject.SetActive(true);
         }
+        if (root.gameObject.activeSelf == BarHidden) root.gameObject.SetActive(!BarHidden);
         var h = ph.Health;
         float v = h.Fraction;
         float dt = Time.unscaledDeltaTime;

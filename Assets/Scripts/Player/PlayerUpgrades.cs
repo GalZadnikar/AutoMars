@@ -77,7 +77,7 @@ public class PlayerUpgrades : MonoBehaviour, IUpgradeBase
         {
             float baseRange = pt.RangeAt(Level);
             pt.bonusRange = baseRange >= Stats.NoLimit * 0.5f ? 0f : s[StatType.PipeRange] - baseRange;   // perks
-            if (pt.level != Level) pt.SetLevel(Level);   // also swaps the pipe for the H2O pump at its level
+            if (pt.level < Level) pt.SetLevel(Level);    // also swaps the pipe for the H2O pump at its level (a base upgrade may already be higher)
             else pt.SetLevel(pt.level);                  // redraw the range circle
         }
     }

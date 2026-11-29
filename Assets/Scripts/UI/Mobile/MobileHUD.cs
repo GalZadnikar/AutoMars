@@ -32,6 +32,8 @@ public class MobileHUD : MonoBehaviour
     public GameObject sideTools;
     [Tooltip("Layout B: the bar at the bottom (ToolBarView); tap a tile to take that tool")]
     public GameObject toolBar;
+    [Tooltip("Off = every run starts in layout A (side tiles, tools switch by themselves). Layout B can still be tried from the debug menu")]
+    public bool rememberLayout = false;
 
     /// True while layout B (bottom bar, tap to switch) is on.
     public static bool BarLayout { get; private set; }
@@ -83,7 +85,7 @@ public class MobileHUD : MonoBehaviour
     {
         var pc = FindFirstObjectByType<JoystickPlayerController>();
         if (pc != null) player = pc.transform;
-        ApplyLayout(SavedBarLayout);
+        ApplyLayout(rememberLayout && SavedBarLayout);
     }
 
     void OnDestroy() { if (Instance == this) Instance = null; }
@@ -99,6 +101,55 @@ public class MobileHUD : MonoBehaviour
         if (xpText != null && xp != shownXp) { shownXp = xp; xpText.text = "XP  " + xp; }
 
         UpdateBasePanel();
+        UpdateToolTiles();
+    }
+
+    // ------------------------------------------------------------------ tool tiles
+
+    ToolSlotView[] toolTiles;
+    ToolUpgradeRow[] upgradeRows;
+    PlayerTools ownedTools;
+    bool tilesReady;
+
+    /// A tool tile (HUD column and inventory) is only there while the player owns that tool. A new one pops in.
+    void UpdateToolTiles()
+    {
+        if (toolTiles == null) toolTiles = GetComponentsInChildren<ToolSlotView>(true);
+        if (ownedTools == null)
+        {
+            ownedTools = player != null ? player.GetComponent<PlayerTools>() : null;
+            if (ownedTools == null) return;
+        }
+        foreach (var t in toolTiles)
+        {
+            if (t == null) continue;
+            bool own = t.kind == ToolKind.Pickaxe ? ownedTools.hasPickaxe : ownedTools.hasSandTool;
+            if (t.gameObject.activeSelf == own) continue;
+            t.gameObject.SetActive(own);
+            if (own && tilesReady && t.gameObject.activeInHierarchy) StartCoroutine(PopTile(t.transform));
+        }
+        // the same for the upgrade rows of the base panel
+        if (upgradeRows == null) upgradeRows = GetComponentsInChildren<ToolUpgradeRow>(true);
+        foreach (var r in upgradeRows)
+        {
+            if (r == null) continue;
+            bool own = r.kind == ToolKind.Pickaxe ? ownedTools.hasPickaxe : ownedTools.hasSandTool;
+            if (r.gameObject.activeSelf != own) r.gameObject.SetActive(own);
+        }
+        tilesReady = true;
+    }
+
+    System.Collections.IEnumerator PopTile(Transform tile)
+    {
+        for (float t = 0f; t < 1f; t += Time.unscaledDeltaTime / 0.45f)
+        {
+            if (tile == null) yield break;
+            float e = 1f - (1f - t) * (1f - t);
+            float sc = Mathf.LerpUnclamped(0.2f, 1f, e + Mathf.Sin(t * Mathf.PI) * 0.3f);
+            tile.localScale = new Vector3(sc, sc, 1f);
+            yield return null;
+        }
+        if (tile != null) tile.localScale = Vector3.one;
     }
 
     // ------------------------------------------------------------------ base panel
@@ -112,6 +163,8 @@ public class MobileHUD : MonoBehaviour
             foreach (var h in HomeBase.All)
                 if (h != null && h.InRange(player.position)) { show = true; break; }
 
+        if (ownedTools != null && !ownedTools.hasPickaxe && !ownedTools.hasSandTool) show = false;   // no tool to upgrade yet
+        if (TutorialFlow.Running) show = false;   // one thing at a time
         if (show && !basePanel.gameObject.activeSelf) { basePanel.gameObject.SetActive(true); baseT = 0f; }
         else if (!show && basePanel.gameObject.activeSelf) basePanel.gameObject.SetActive(false);
 

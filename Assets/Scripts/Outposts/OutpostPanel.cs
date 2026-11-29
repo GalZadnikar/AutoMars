@@ -30,7 +30,17 @@ public class OutpostPanel : MonoBehaviour
 
     const string Good = "#9CFF6B", Bad = "#FF6A5A", Gold = "#FFD54A";
 
+    [Tooltip("Used on the sand chip when a repair costs coins")]
+    public Sprite coinIcon;
+
+    public static OutpostPanel Instance { get; private set; }
+    /// The site whose popup is on screen (null = none).
+    public OutpostSite Shown => shown;
+    public RectTransform ButtonRect => button != null ? (RectTransform)button.transform : null;
+
     readonly List<OutpostStat> stats = new List<OutpostStat>();
+    Image sandChipIcon;
+    Sprite sandSprite;
     OutpostSite shown;
     Transform player;
     float appear = 1f, punch;
@@ -38,9 +48,17 @@ public class OutpostPanel : MonoBehaviour
 
     void Awake()
     {
+        Instance = this;
         if (button != null) button.onClick.AddListener(Click);
         if (panel != null) panel.gameObject.SetActive(false);
+        if (sandChip != null)
+        {
+            var ic = sandChip.transform.Find("Icon");
+            if (ic != null) { sandChipIcon = ic.GetComponent<Image>(); if (sandChipIcon != null) sandSprite = sandChipIcon.sprite; }
+        }
     }
+
+    void OnDestroy() { if (Instance == this) Instance = null; }
 
     void Start()
     {
@@ -80,7 +98,9 @@ public class OutpostPanel : MonoBehaviour
     {
         var eco = Economy.Instance;
         int sandHave = eco != null ? eco.Get(ResourceKind.Sand) : 0, stoneHave = eco != null ? eco.Get(ResourceKind.Stone) : 0;
+        int coinHave = eco != null ? eco.Get(ResourceKind.Coins) : 0;
         int sig = ((int)shown.state * 31 + OutpostOffer.Level(shown.kind)) * 31 + sandHave;
+        sig = sig * 31 + coinHave;
         sig = (sig * 31 + stoneHave) * 2 + (BuildMode.FreeBuild ? 1 : 0);
         if (sig == signature) return;
         signature = sig;
@@ -104,7 +124,7 @@ public class OutpostPanel : MonoBehaviour
             SetIcon(repairIcon != null ? repairIcon : own);
             if (levelText != null) levelText.text = "";
             if (headlineText != null) headlineText.text = "<color=#FF9A6A>IN RUINS</color>";
-            Line(0, "Repair it to upgrade your <color=" + Gold + ">" + subject + "</color>");
+            Line(0, shown.Offers ? "Repair it to upgrade your <color=" + Gold + ">" + subject + "</color>" : shown.purpose);
             Line(1, "<color=#FFFFFF99>Takes " + Mathf.CeilToInt(shown.repairTime) + " seconds</color>");
             Line(2, null);
         }
@@ -130,7 +150,11 @@ public class OutpostPanel : MonoBehaviour
             }
         }
 
-        Chip(sandChip, sandText, sand, sandHave, max);
+        // a repair paid with coins shows the coins on the first chip
+        bool coins = shown.state == OutpostState.Ruin && shown.coinCost > 0 && sand <= 0;
+        if (sandChipIcon != null) sandChipIcon.sprite = coins && coinIcon != null ? coinIcon : sandSprite;
+        if (coins) Chip(sandChip, sandText, shown.coinCost, coinHave, max);
+        else Chip(sandChip, sandText, sand, sandHave, max);
         Chip(stoneChip, stoneText, stone, stoneHave, max);
         if (buttonImage != null && canSprite != null && cantSprite != null) buttonImage.sprite = can ? canSprite : cantSprite;
         if (buttonLabel != null) buttonLabel.text = label;
@@ -167,7 +191,12 @@ public class OutpostPanel : MonoBehaviour
         if (s == null) return;
         if (s.state == OutpostState.Ruin)
         {
-            if (!s.TryRepair()) Need(s.sandCost, s.stoneCost);
+            if (!s.TryRepair())
+            {
+                int coinsMissing = s.coinCost - (Economy.Instance != null ? Economy.Instance.Get(ResourceKind.Coins) : 0);
+                if (coinsMissing > 0 && s.sandCost <= 0 && s.stoneCost <= 0) GameToast.Show("NEED " + coinsMissing + " MORE COINS", new Color(1f, 0.45f, 0.4f));
+                else Need(s.sandCost, s.stoneCost);
+            }
             return;
         }
         if (s.state != OutpostState.Built || OutpostOffer.IsMax(s.kind)) return;

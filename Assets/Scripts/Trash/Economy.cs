@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-public enum ResourceKind { Coins, Gems, Sand, Stone }
+public enum ResourceKind { Coins, Gems, Sand, Stone, Bricks }
 
 /// Holds everything the player owns in numbers: the two core currencies (coins, gems), the collected
 /// materials (sand, stone) and XP. `materials` is the sand counter: it is the old single 'materials'
@@ -18,6 +18,8 @@ public class Economy : MonoBehaviour
     [Tooltip("Sand (the old 'materials' counter)")]
     public int materials;
     public int stone;
+    [Tooltip("Made by the brick maker from sand; pay for base upgrades")]
+    public int bricks;
 
     [Header("Player")]
     [Tooltip("Earned by completing tasks (later); will pay for player upgrades")]
@@ -36,6 +38,7 @@ public class Economy : MonoBehaviour
             case ResourceKind.Coins: return coins;
             case ResourceKind.Gems: return gems;
             case ResourceKind.Sand: return materials;
+            case ResourceKind.Bricks: return bricks;
             default: return stone;
         }
     }
@@ -47,6 +50,7 @@ public class Economy : MonoBehaviour
             case ResourceKind.Coins: coins = v; break;
             case ResourceKind.Gems: gems = v; break;
             case ResourceKind.Sand: materials = v; break;
+            case ResourceKind.Bricks: bricks = v; break;
             default: stone = v; break;
         }
         if (r == ResourceKind.Sand) OnMaterialsChanged?.Invoke(materials);
