@@ -5,8 +5,8 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// In-game debug panel (Editor + development builds only). Creates itself on scene load:
-/// a small DEBUG button top-left that opens a panel of test shortcuts.
-/// Tabs (GAME / BOTS / DISKS / COMBAT / WORLD); add a button with one Btn(...) line in that tab's Build...Tab().
+/// a small DEBUG button top-left that opens one compact page of test shortcuts.
+/// Add a button with one Btn(...) line in BuildPage(). (The old tabbed version is in git history.)
 public class DebugMenu : MonoBehaviour
 {
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -28,337 +28,74 @@ public class DebugMenu : MonoBehaviour
     static readonly Color PanelCol = new Color32(26, 22, 17, 240);
     static readonly Color BtnCol = new Color32(70, 62, 50, 255);
     static readonly Color Accent = new Color32(240, 160, 46, 255);
+    static readonly Color Good = new Color32(70, 130, 60, 255);
     static readonly Color Danger = new Color32(170, 70, 55, 255);
+    static readonly Color Dark = new Color32(34, 27, 19, 255);
 
     GameObject openButton, panel;
-    TMP_Text info, speedLabel;
+    TMP_Text info;
     readonly float[] speeds = { 1f, 2f, 4f, 8f };
-    int speedIndex;
+    int speedIndex, outpostTp = -1;
     float infoT;
-    Sprite round;
+
+    // buttons whose text (and colour) follow a state; refreshed while the panel is open
+    readonly List<Action> live = new List<Action>();
 
     void Start()
     {
-        round = null;   // plain rectangles (the built-in UI sprite isn't loadable in device builds)
         BuildOpenButton();
         BuildPanel();
         panel.SetActive(false);
     }
 
-    // ------------------------------------------------------------------ UI
+    // ------------------------------------------------------------------ the page
 
-    void BuildOpenButton()
+    void BuildPage(RectTransform p)
     {
-        var b = Btn("DEBUG", transform, () => Show(true), Accent, new Color32(34, 27, 19, 255));
-        openButton = b.gameObject;
-        var rt = (RectTransform)b.transform;
-        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
-        rt.anchoredPosition = new Vector2(24f, -326f);   // under the minimap
-        rt.sizeDelta = new Vector2(150f, 62f);
-    }
+        var g = Section(p, "TUTORIAL");
+        Btn("NEXT STEP", g, () => TutorialFlow.SkipStep(), Accent, Dark);
+        Btn("SKIP ALL", g, () => TutorialFlow.SkipAll());
+        Toggle("SKIP ON PLAY", g, () => DevStart.SkipTutorial, v => DevStart.SkipTutorial = v);
+        Btn("PLAY INTRO", g, () => { Time.timeScale = 1f; GameFlow.RestartIntro(); });
 
-    // tabs: one page of buttons visible at a time (the last tab stays selected between openings)
-    static readonly string[] TabNames = { "GAME", "BOTS", "DISKS", "COMBAT", "WORLD" };
-    static int currentTab;
-    readonly List<RectTransform> pages = new List<RectTransform>();
-    readonly List<Image> tabBgs = new List<Image>();
-    readonly List<TMP_Text> tabLabels = new List<TMP_Text>();
-    RectTransform disksPage;
-
-    void BuildPanel()
-    {
-        var p = NewRect("DebugPanel", transform);
-        p.anchorMin = p.anchorMax = p.pivot = new Vector2(0f, 1f);
-        p.anchoredPosition = new Vector2(16f, -100f);
-        p.sizeDelta = new Vector2(560f, 0f);
-        var bg = p.gameObject.AddComponent<Image>();
-        bg.sprite = round; bg.type = Image.Type.Sliced; bg.color = PanelCol;
-        var vl = p.gameObject.AddComponent<VerticalLayoutGroup>();
-        vl.padding = new RectOffset(16, 16, 12, 16);
-        vl.spacing = 6;
-        vl.childControlWidth = true; vl.childControlHeight = true;
-        vl.childForceExpandWidth = true; vl.childForceExpandHeight = false;
-        var fit = p.gameObject.AddComponent<ContentSizeFitter>();
-        fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-        panel = p.gameObject;
-
-        // title row
-        var title = NewRect("Title", p);
-        title.gameObject.AddComponent<LayoutElement>().preferredHeight = 50;
-        Label(title, "DEBUG", 34, Accent, TextAlignmentOptions.Left);
-        var close = Btn("X", title, () => Show(false), Danger, Color.white);
-        var crt = (RectTransform)close.transform;
-        crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(1f, 0.5f);
-        crt.anchoredPosition = Vector2.zero;
-        crt.sizeDelta = new Vector2(56f, 50f);
-
-        var infoRt = NewRect("Info", p);
-        infoRt.gameObject.AddComponent<LayoutElement>().preferredHeight = 64;
-        info = Label(infoRt, "", 20, new Color(0.9f, 0.88f, 0.82f), TextAlignmentOptions.TopLeft);
-        info.fontStyle = FontStyles.Normal;
-
-        // tab bar
-        var bar = NewRect("Tabs", p);
-        bar.gameObject.AddComponent<LayoutElement>().preferredHeight = 54;
-        var hl = bar.gameObject.AddComponent<HorizontalLayoutGroup>();
-        hl.spacing = 6;
-        hl.childControlWidth = true; hl.childControlHeight = true;
-        hl.childForceExpandWidth = true; hl.childForceExpandHeight = true;
-        for (int i = 0; i < TabNames.Length; i++)
-        {
-            int ii = i;
-            var tb = Btn(TabNames[i], bar, () => SelectTab(ii));
-            tabBgs.Add((Image)tb.targetGraphic);
-            tabLabels.Add(tb.GetComponentInChildren<TMP_Text>());
-        }
-
-        BuildGameTab(Page(p, "GAME"));
-        BuildBotsTab(Page(p, "BOTS"));
-        disksPage = Page(p, "DISKS");
-        BuildCombatTab(Page(p, "COMBAT"));
-        BuildWorldTab(Page(p, "WORLD"));
-        SelectTab(currentTab);
-    }
-
-    RectTransform Page(RectTransform parent, string name)
-    {
-        var pg = NewRect("Page " + name, parent);
-        var vl = pg.gameObject.AddComponent<VerticalLayoutGroup>();
-        vl.padding = new RectOffset(0, 0, 4, 0);
-        vl.spacing = 6;
-        vl.childControlWidth = true; vl.childControlHeight = true;
-        vl.childForceExpandWidth = true; vl.childForceExpandHeight = false;
-        pages.Add(pg);
-        return pg;
-    }
-
-    void SelectTab(int i)
-    {
-        currentTab = Mathf.Clamp(i, 0, pages.Count - 1);
-        for (int k = 0; k < pages.Count; k++)
-        {
-            bool on = k == currentTab;
-            pages[k].gameObject.SetActive(on);
-            tabBgs[k].color = on ? Accent : BtnCol;
-            tabLabels[k].color = on ? new Color32(34, 27, 19, 255) : Color.white;
-        }
-        if (pages[currentTab] == disksPage) BuildDisksTab();   // the disk list is read fresh each time
-    }
-
-    void BuildGameTab(RectTransform p)
-    {
-        var g = Section(p, "MATERIALS");
-        Btn("+100 MATS", g, () => AddMats(100));
-        Btn("+1000 MATS", g, () => AddMats(1000));
-        Btn("ZERO MATS", g, () => { var e = Economy.Instance; if (e != null) e.TrySpend(e.materials); }, Danger);
-        Btn("+100 STONE", g, () => { if (Economy.Instance != null) Economy.Instance.Add(ResourceKind.Stone, 100); });
-        Btn("ZERO STONE", g, () => { var e = Economy.Instance; if (e != null) e.TrySpend(ResourceKind.Stone, e.stone); }, Danger);
-
-        // the levels the outposts sell, for free and without an outpost (the labels show the level now)
-        g = Section(p, "TOOL + WEAPON LEVELS (FREE)");
-        Live(Btn("SHOVEL +1", g, () => StepTool(ToolKind.Shovel, 1)), () => "SHOVEL +1" + ToolLv(ToolKind.Shovel));
-        Live(Btn("PICKAXE +1", g, () => StepTool(ToolKind.Pickaxe, 1)), () => "PICKAXE +1" + ToolLv(ToolKind.Pickaxe));
-        Live(Btn("WEAPON +1", g, () => StepWeapon(1)), () => "WEAPON +1" + WeaponLv());
-        Btn("SHOVEL -1", g, () => StepTool(ToolKind.Shovel, -1));
-        Btn("PICKAXE -1", g, () => StepTool(ToolKind.Pickaxe, -1));
-        Btn("WEAPON -1", g, () => StepWeapon(-1));
-        Btn("ALL MAX", g, () => SetAllLevels(true));
-        Btn("ALL LV 1", g, () => SetAllLevels(false), Danger);
-
-        g = Section(p, "NEAREST FACTORY");
-        Btn("LEVEL +1", g, () => WithUpgrades(u => u.DevSetLevel(u.Level + 1)));
-        Btn("MAX LEVEL", g, () => WithUpgrades(u => u.DevSetLevel(u.MaxLevel)));
-        Btn("RESET TREE", g, () => WithUpgrades(u => u.DevReset()), Danger);
-
-        // the pipe's level follows the player's level
-        g = Section(p, "PLAYER");
-        Btn("PLAYER LV +1", g, () => { var u = PlayerUpgrades.Instance; if (u != null) u.Upgrades.DevSetLevel(u.Level + 1); });
-        Btn("PLAYER MAX", g, () => { var u = PlayerUpgrades.Instance; if (u != null) u.Upgrades.DevSetLevel(u.Upgrades.MaxLevel); });
-        Btn("PLAYER RESET", g, () => { var u = PlayerUpgrades.Instance; if (u != null) u.Upgrades.DevReset(); }, Danger);
-
-        g = Section(p, "BATTERIES");
-        Btn("GIVE COMMON", g, () => GiveBattery(Rarity.Common));
-        Btn("GIVE RARE", g, () => GiveBattery(Rarity.Rare));
-        Btn("GIVE 1 EACH", g, () => { foreach (Rarity r in System.Enum.GetValues(typeof(Rarity))) GiveBattery(r); });
-    }
-
-    void BuildBotsTab(RectTransform p)
-    {
-        var g = Section(p, "SPAWN");
-        Btn("SPAWN 1 BOT", g, () => Spawn(1, false));
-        Btn("SPAWN 5 BOTS", g, () => Spawn(5, false));
-        Btn("5 + PROGRAM", g, () => Spawn(5, true));
-        Btn("SPAWN DRONE", g, SpawnDrone);
-        Btn("3 DRONES", g, () => { for (int i = 0; i < 3; i++) SpawnDrone(); });
-        Btn("DELETE BOTS", g, DeleteBots, Danger);
-
-        g = Section(p, "BATTERY (ALL BOTS)");
-        Btn("BATTERY 100%", g, () => SetBattery(1f));
-        Btn("BATTERY 20%", g, () => SetBattery(0.2f));
-        Btn("BATTERY 0%", g, () => SetBattery(0f), Danger);
-
-        g = Section(p, "HEALTH");
-        Btn("DMG BOT -25", g, () => { var b = NearestBot(); if (b != null && b.Health != null) b.Health.Damage(25f); });
-        Btn("BREAK BOT", g, () => { var b = NearestBot(); if (b != null && b.Health != null) b.Health.Kill(); }, Danger);
-        Btn("REPAIR BOTS", g, () => { foreach (var b in ScoutBot.All) b.Repair(); });
-    }
-
-    // one button per disk program: give it to the player, or put it straight into every robot it fits
-    void BuildDisksTab()
-    {
-        var p = disksPage;
-        for (int i = p.childCount - 1; i >= 0; i--)
-        {
-            var c = p.GetChild(i).gameObject;
-            c.SetActive(false);
-            Destroy(c);
-        }
-        var all = AllDisks();
-        var inv = PlayerInventory.Instance;
-
-        var g = Section(p, "GIVE TO PLAYER  (tap = +1)");
-        foreach (var d in all)
-        {
-            var disk = d;
-            int have = inv != null ? inv.CountOf(disk) : 0;
-            Btn(DiskText(disk) + (have > 0 ? "  x" + have : ""), g, () => { GiveDisk(disk); BuildDisksTab(); }, disk.color, new Color32(24, 20, 14, 255));
-        }
-        if (all.Count == 0) Btn("NO DISKS FOUND", g, () => { });
-
-        g = Section(p, "INVENTORY");
-        Btn("GIVE 1 EACH", g, () => { foreach (var d in AllDisks()) GiveDisk(d); BuildDisksTab(); });
-        Btn("DRONE DISKS", g, () => { foreach (var d in AllDisks()) if (d.FitsOn(RobotType.Drone)) GiveDisk(d); BuildDisksTab(); });
-        Btn("CLEAR DISKS", g, () => { if (inv != null) inv.SetDisks(new List<DiskProgram>()); BuildDisksTab(); }, Danger);
-
-        g = Section(p, "PUT IN ALL ROBOTS IT FITS");
-        foreach (var d in all)
-        {
-            var disk = d;
-            Btn(DiskText(disk), g, () => ProgramAllWith(disk), disk.color, new Color32(24, 20, 14, 255));
-        }
-        Btn("REMOVE FROM ALL", g, () => { foreach (var b in ScoutBot.All) b.SetProgram(null); GameToast.Show("ALL ROBOTS: NO DISK", Accent); }, Danger);
-    }
-
-    static string DiskText(DiskProgram d) => d.displayName.ToUpper() + "  " + RobotTypes.Glyph(d.compatibleWith);
-
-    /// Every disk program in the game: loaded assets plus anything on the map, in robots, factories or the inventory.
-    static List<DiskProgram> AllDisks()
-    {
-        var set = new HashSet<DiskProgram>();
-        foreach (var d in Resources.FindObjectsOfTypeAll<DiskProgram>()) if (d != null) set.Add(d);
-        foreach (var d in FindObjectsByType<DiskPickup>(FindObjectsInactive.Include, FindObjectsSortMode.None)) if (d.program != null) set.Add(d.program);
-        foreach (var b in ScoutBot.All) if (b.Program != null) set.Add(b.Program);
-        var inv = PlayerInventory.Instance;
-        if (inv != null) foreach (var d in inv.disks) if (d != null) set.Add(d);
-        var list = new List<DiskProgram>(set);
-        // gatherer disks first, then drone disks, by name
-        list.Sort((a, b) => a.compatibleWith != b.compatibleWith ? a.compatibleWith.CompareTo(b.compatibleWith) : string.CompareOrdinal(a.displayName, b.displayName));
-        return list;
-    }
-
-    static void GiveDisk(DiskProgram d)
-    {
-        var inv = PlayerInventory.Instance;
-        if (inv == null || d == null) return;
-        inv.Add(d);
-        GameToast.Show("+1 " + d.displayName.ToUpper() + " DISK", d.color);
-    }
-
-    static void ProgramAllWith(DiskProgram d)
-    {
-        int n = 0;
-        foreach (var b in ScoutBot.All) if (d.FitsOn(b.robotType)) { b.SetProgram(d); n++; }
-        GameToast.Show(n > 0 ? d.displayName.ToUpper() + " IN " + n + (n == 1 ? " ROBOT" : " ROBOTS") : "NO " + RobotTypes.Name(d.compatibleWith) + " TO PROGRAM", d.color);
-    }
-
-    void BuildCombatTab(RectTransform p)
-    {
-        var g = Section(p, "ENEMIES");
-        Btn("SPAWN DUMMY", g, () => SpawnDummy(false));
-        Btn("SPAWN SHOOTER", g, () => SpawnDummy(true));
-        Btn("SPAWN SCOUT", g, () => SpawnEnemy(false));
-        Btn("SPAWN ENEMY DRONE", g, () => SpawnEnemy(true));
-        Btn("SPAWN LEECH", g, SpawnLeech);
-        Btn("SPAWN SPIDER", g, SpawnSpider);
-        Btn("DROP 5 TRASH", g, () => { var pt = PlayerT(); if (pt != null) LooseTrash.Drop(pt.position + pt.forward * 3f, 5, 1.5f, 0f); });
-        Btn("FIRE AT ENEMY", g, FireAtEnemy);
-        Btn("KILL ENEMIES", g, KillEnemies, Danger);
+        g = Section(p, "RESOURCES");
+        Btn("+50 COINS", g, () => Add(ResourceKind.Coins, 50));
+        Btn("+100 SAND", g, () => Add(ResourceKind.Sand, 100));
+        Btn("+20 BRICKS", g, () => Add(ResourceKind.Bricks, 20));
+        Btn("+50 STONE", g, () => Add(ResourceKind.Stone, 50));
+        Btn("+1 CRYSTAL", g, () => { KeyItems.AddCrystals(1); GameToast.Show("+1 CRYSTAL (" + KeyItems.Crystals + ")", new Color(0.8f, 0.6f, 1f)); });
+        Btn("TOOLS MAX", g, MaxLevels);
 
         g = Section(p, "PLAYER");
-        Btn("DMG PLAYER -20", g, () => { var ph = PlayerHealth.Instance; if (ph != null) ph.Health.Damage(20f); });
-        Btn("HEAL PLAYER", g, () => { var ph = PlayerHealth.Instance; if (ph != null) ph.Health.HealFull(); });
-        Btn("KO PLAYER", g, () => { var ph = PlayerHealth.Instance; if (ph != null) ph.Health.Kill(); }, Danger);
-        TMP_Text godLabel = null;
-        godLabel = Btn("GOD MODE: " + (PlayerHealth.GodMode ? "ON" : "OFF"), g, () => { PlayerHealth.GodMode = !PlayerHealth.GodMode; godLabel.text = PlayerHealth.GodMode ? "GOD MODE: ON" : "GOD MODE: OFF"; }).GetComponentInChildren<TMP_Text>();
-
-        g = Section(p, "WEAPONS + HUD A/B");
-        TMP_Text hudLabel = null;
-        hudLabel = Btn(HudName(), g, () => { MobileHUD.SetBarLayout(!MobileHUD.SavedBarLayout); hudLabel.text = HudName(); }).GetComponentInChildren<TMP_Text>();
-        Btn("NEXT WEAPON", g, NextWeapon);
-        Btn("DROP ALL WEAPONS", g, DropAllWeapons);
-        TMP_Text shakeLabel = null;
-        shakeLabel = Btn("SHAKE x" + CameraShake.Scale, g, () =>
+        Btn("HEAL", g, () => { var ph = PlayerHealth.Instance; if (ph != null) ph.Health.HealFull(); });
+        Btn("REFILL AIR", g, () => { if (AirSupply.Instance != null) AirSupply.Instance.Refill(); });
+        Toggle("GOD MODE", g, () => PlayerHealth.GodMode, v => PlayerHealth.GodMode = v);
+        Toggle("PIPE", g, () => !PipeTether.Disabled, v => PipeTether.Disabled = !v);
+        Toggle("FREE BUILD", g, () => BuildMode.FreeBuild, v => BuildMode.FreeBuild = v);
+        var speed = Btn("SPEED x1", g, null);
+        speed.onClick.AddListener(() =>
         {
-            // 0 > 0.25 > 0.5 > 1 > 0
-            CameraShake.Scale = CameraShake.Scale >= 1f ? 0f : (CameraShake.Scale <= 0f ? 0.25f : CameraShake.Scale * 2f);
-            shakeLabel.text = "SHAKE x" + CameraShake.Scale;
-        }).GetComponentInChildren<TMP_Text>();
-    }
+            speedIndex = (speedIndex + 1) % speeds.Length;
+            Time.timeScale = speeds[speedIndex];
+            speed.GetComponentInChildren<TMP_Text>().text = "SPEED x" + speeds[speedIndex];
+        });
 
-    int outpostTp = -1;
-
-    void BuildWorldTab(RectTransform p)
-    {
-        var g = Section(p, "TELEPORT");
-        Btn("TP FACTORY", g, () => Teleport(Fac() != null ? Fac().transform : null, -4f));
-        Btn("TP CHARGER", g, () => Teleport(ChargingStation.All.Count > 0 ? ChargingStation.All[0].transform : null, 4f));
-        Btn("TP BASE", g, () => Teleport(HomeBase.All.Count > 0 ? HomeBase.All[0].transform : null, -4.5f));
-
-        g = Section(p, "TOGGLES");
-        speedLabel = Btn("SPEED x1", g, CycleSpeed).GetComponentInChildren<TMP_Text>();
-        TMP_Text freeLabel = null, fogLabel = null, pipeLabel = null, unplugLabel = null;
-        pipeLabel = Btn("PIPE: ON", g, () => { PipeTether.Disabled = !PipeTether.Disabled; pipeLabel.text = PipeTether.Disabled ? "PIPE: OFF" : "PIPE: ON"; }).GetComponentInChildren<TMP_Text>();
-        freeLabel = Btn("FREE BUILD: OFF", g, () => { BuildMode.FreeBuild = !BuildMode.FreeBuild; freeLabel.text = BuildMode.FreeBuild ? "FREE BUILD: ON" : "FREE BUILD: OFF"; }).GetComponentInChildren<TMP_Text>();
-        fogLabel = Btn("REVEAL MAP: OFF", g, () =>
+        g = Section(p, "WORLD");
+        Btn("TP BASE", g, () => Teleport(HomeBase.All.Count > 0 ? HomeBase.All[0].transform.position + new Vector3(0f, 0f, -4.5f) : (Vector3?)null));
+        Btn("TP OUTPOST", g, TeleportNextOutpost);
+        Btn("BUILD OUTPOSTS", g, () => { foreach (var o in OutpostSite.All.ToArray()) if (o != null) o.CompleteNow(); });
+        Toggle("REVEAL MAP", g, () => FogOfWar.Instance != null && FogOfWar.Instance.revealAll, v =>
         {
             var fog = FogOfWar.Instance;
             if (fog == null) return;
-            fog.revealAll = !fog.revealAll;
+            fog.revealAll = v;
             fog.Refresh();
-            fogLabel.text = fog.revealAll ? "REVEAL MAP: ON" : "REVEAL MAP: OFF";
-        }).GetComponentInChildren<TMP_Text>();
-
-        // upgrade outposts (OutpostSite): buried -> ruin -> repaired, without digging or paying
-        g = Section(p, "OUTPOSTS");
-        Btn("NEXT STATE (ALL)", g, () => { foreach (var o in OutpostSite.All.ToArray()) if (o != null) o.DevAdvance(); });
-        Btn("TP NEXT OUTPOST", g, () =>
-        {
-            if (OutpostSite.All.Count == 0) return;
-            outpostTp = (outpostTp + 1) % OutpostSite.All.Count;
-            var o = OutpostSite.All[outpostTp];
-            if (o != null && PlayerHealth.Instance != null) PlayerHealth.Instance.Teleport(o.ToWorld(new Vector3(0f, 0.3f, -o.padSize.y * 0.5f - 0.6f)));
         });
-
-        // game flow (Intro scene -> crash arrival): replay it, and a crystal for the wrecked ship
-        g = Section(p, "GAME FLOW");
-        Btn("PLAY INTRO", g, () => { Time.timeScale = 1f; GameFlow.RestartIntro(); });
-        Btn("SKIP TUTORIAL", g, () => TutorialFlow.SkipAll());
-        Btn("+10 BRICKS", g, () => { if (Economy.Instance != null) Economy.Instance.Add(ResourceKind.Bricks, 10); });
-        Btn("+1 CRYSTAL", g, () => { KeyItems.AddCrystals(1); GameToast.Show("+1 CRYSTAL (" + KeyItems.Crystals + ")", new Color(0.8f, 0.6f, 1f)); });
-
-        g = Section(p, "AIR (UNPLUG TRIP)");
-        // UNPLUG ON = the pipe pops off at full stretch and the air counts down; OFF = the old snap back
-        bool unplugOn = PipeTether.Instance == null || PipeTether.Instance.unplugAtFullStretch;
-        unplugLabel = Btn(unplugOn ? "UNPLUG: ON" : "UNPLUG: OFF", g, () =>
-        {
-            var pt = PipeTether.Instance;
-            if (pt == null) return;
-            pt.unplugAtFullStretch = !pt.unplugAtFullStretch;
-            unplugLabel.text = pt.unplugAtFullStretch ? "UNPLUG: ON" : "UNPLUG: OFF";
-        }).GetComponentInChildren<TMP_Text>();
-        Btn("REFILL AIR", g, () => { if (AirSupply.Instance != null) AirSupply.Instance.Refill(); });
-        Btn("AIR +10s", g, () => { if (AirSupply.Instance != null) { AirSupply.Instance.airSeconds += 10f; GameToast.Show("AIR TANK " + Mathf.RoundToInt(AirSupply.Instance.airSeconds) + " s", Color.white); } });
+        Btn("SPAWN SPIDER", g, SpawnSpider);
+        Btn("KILL ENEMIES", g, KillEnemies, Danger);
     }
+
+    // ------------------------------------------------------------------ actions
 
     static Transform PlayerT()
     {
@@ -366,40 +103,49 @@ public class DebugMenu : MonoBehaviour
         return p != null ? p.transform : null;
     }
 
-    static ScoutBot NearestBot()
+    static void Add(ResourceKind kind, int n)
     {
-        var p = PlayerT();
-        ScoutBot best = null; float bd = float.MaxValue;
-        foreach (var b in ScoutBot.All)
+        if (Economy.Instance == null) return;
+        Economy.Instance.Add(kind, n);
+        GameToast.Show("+" + n + " " + Economy.Name(kind), Color.white);
+    }
+
+    static void MaxLevels()
+    {
+        var tp = ToolProgress.Instance;
+        if (tp != null)
         {
-            float d = p != null ? (b.transform.position - p.position).sqrMagnitude : 0f;
-            if (d < bd) { bd = d; best = b; }
+            tp.SetLevel(ToolKind.Shovel, tp.MaxLevel(ToolKind.Shovel));
+            tp.SetLevel(ToolKind.Pickaxe, tp.MaxLevel(ToolKind.Pickaxe));
         }
-        return best;
+        var wp = WeaponProgress.Instance;
+        if (wp == null && PlayerWeapon.Instance != null) wp = PlayerWeapon.Instance.gameObject.AddComponent<WeaponProgress>();
+        if (wp != null) wp.SetLevel(wp.MaxLevel);
+        GameToast.Show("SHOVEL, PICKAXE, WEAPON MAX", new Color(0.61f, 1f, 0.42f));
     }
 
-    static void SpawnDummy(bool shooter)
+    void TeleportNextOutpost()
     {
-        var p = PlayerT();
-        if (p == null) return;
-        Vector3 fwd = p.forward; fwd.y = 0f;
-        if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
-        var d = TargetDummy.Spawn(p.position + fwd.normalized * (shooter ? 9f : 5f), shooter);
-        d.transform.rotation = Quaternion.LookRotation(-fwd);
-        GameToast.Show(shooter ? "SHOOTER DUMMY SPAWNED" : "DUMMY SPAWNED", new Color(1f, 0.6f, 0.25f));
+        if (OutpostSite.All.Count == 0) return;
+        outpostTp = (outpostTp + 1) % OutpostSite.All.Count;
+        var o = OutpostSite.All[outpostTp];
+        if (o == null) return;
+        Teleport(o.ToWorld(new Vector3(0f, 0.3f, -o.padSize.y * 0.5f - 0.6f)));
+        GameToast.Show(o.displayName, o.color);
     }
 
-    static void SpawnEnemy(bool drone)
+    static void Teleport(Vector3? to)
     {
+        if (to == null) return;
+        var pos = to.Value;
+        pos.y = GroundUtil.Height(pos, pos.y) + 0.1f;
+        if (PlayerHealth.Instance != null) { PlayerHealth.Instance.Teleport(pos); return; }
         var p = PlayerT();
         if (p == null) return;
-        Vector3 fwd = p.forward; fwd.y = 0f;
-        if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
-        Vector3 pos = p.position + fwd.normalized * (drone ? 15f : 12f);
-        // like the dummy: stands where it is spawned (no patrol, not hidden by fog) and attacks when something comes in range
-        if (drone) { var d = EnemyDrone.Spawn(pos, pos); d.homeRadius = 0f; d.hideInFog = false; }
-        else EnemyScout.Spawn(pos);
-        GameToast.Show(drone ? "ENEMY DRONE SPAWNED" : "ENEMY SCOUT SPAWNED", new Color(1f, 0.4f, 0.3f));
+        var cc = p.GetComponent<CharacterController>();
+        if (cc != null) cc.enabled = false;
+        p.position = pos;
+        if (cc != null) cc.enabled = true;
     }
 
     // a spider 8 m ahead: it notices the player at 9 m, so it comes straight in
@@ -410,75 +156,7 @@ public class DebugMenu : MonoBehaviour
         Vector3 fwd = p.forward; fwd.y = 0f;
         if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
         var s = EnemySpider.Spawn(p.position + fwd.normalized * 8f);
-        GameToast.Show(s != null ? "SPIDER SPAWNED" : "NO SPIDER PREFAB (Tools > Trash Game > 13. Enemies (Spider Prefab))", new Color(1f, 0.4f, 0.3f));
-    }
-
-    static readonly ShotSpec debugShot = new ShotSpec { damage = 20f, speed = 24f };
-
-    // E3: a leech hole 15 m ahead (it wakes up within 14 m, so step toward it)
-    static void SpawnLeech()
-    {
-        var p = PlayerT();
-        if (p == null) return;
-        Vector3 fwd = p.forward; fwd.y = 0f;
-        if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
-        EnemyLeech.Spawn(p.position + fwd.normalized * 15f);
-        GameToast.Show("LEECH HOLE 15 m AHEAD", new Color(1f, 0.45f, 0.55f));
-    }
-
-    static void FireAtEnemy()
-    {
-        var p = PlayerT();
-        if (p == null) return;
-        var t = Targeting.FindNearest(Team.Enemy, p.position, 40f);
-        if (t == null) { GameToast.Show("NO ENEMY IN RANGE", new Color(1f, 0.6f, 0.25f)); return; }
-        Projectile.Fire(p.position + Vector3.up * 1.4f + p.forward * 0.6f, t, debugShot, Team.Player, p.gameObject);
-    }
-
-    // C3: a combat drone next to the player (from the Drone Bay prefab, built with that bay's stats if there is one)
-    static void SpawnDrone()
-    {
-        BotFactory bay = null;
-        foreach (var f in BotFactory.All) if (f.botPrefab != null && f.botPrefab.GetComponent<CombatDrone>() != null) { bay = f; break; }
-        if (bay != null) { bay.DevSpawnNow(); GameToast.Show("DRONE SPAWNED AT THE BAY", new Color(0.45f, 0.95f, 1f)); return; }
-        var prefab = Resources.FindObjectsOfTypeAll<CombatDrone>();
-        CombatDrone src = null;
-        foreach (var c in prefab) if (!c.gameObject.scene.IsValid()) { src = c; break; }
-        var p = PlayerT();
-        if (src == null || p == null) { GameToast.Show("NO DRONE PREFAB (RUN BUILDER 12)", new Color(1f, 0.45f, 0.35f)); return; }
-        var go = Instantiate(src.gameObject, p.position + p.right * 2.5f, Quaternion.identity);
-        var d = go.GetComponent<CombatDrone>();
-        d.SourcePrefab = src.gameObject;
-        d.Init(go.transform.position, 900 + ScoutBot.All.Count);
-        GameToast.Show("DRONE SPAWNED (NO BAY)", new Color(0.45f, 0.95f, 1f));
-    }
-
-    static string HudName() => MobileHUD.SavedBarLayout ? "HUD: B BAR + TAP" : "HUD: A SIDE + AUTO";
-
-    /// Puts the next weapon of Resources/Weapons into the selected weapon slot.
-    static void NextWeapon()
-    {
-        var pw = PlayerWeapon.Instance;
-        var all = WeaponDef.LoadAll();
-        if (pw == null || all.Length == 0) return;
-        var d = all[(Array.IndexOf(all, pw.weapon) + 1) % all.Length];
-        pw.Equip(d);
-        GameToast.Show(d.displayName, d.color);
-    }
-
-    /// A pickup of every weapon in a circle around the player.
-    static void DropAllWeapons()
-    {
-        var pt = PlayerT();
-        var all = WeaponDef.LoadAll();
-        if (pt == null) return;
-        for (int i = 0; i < all.Length; i++)
-        {
-            float a = i * Mathf.PI * 2f / all.Length;
-            Vector3 p = pt.position + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * 3.4f;
-            p.y = GroundUtil.Height(p, pt.position.y);
-            WeaponPickup.Spawn(all[i], p);
-        }
+        GameToast.Show(s != null ? "SPIDER SPAWNED" : "NO SPIDER PREFAB", new Color(1f, 0.4f, 0.3f));
     }
 
     static void KillEnemies()
@@ -486,6 +164,50 @@ public class DebugMenu : MonoBehaviour
         var list = new List<Health>(Health.All(Team.Enemy));
         foreach (var h in list) if (h != null && !h.IsDead) h.Kill();
         foreach (var l in new List<EnemyLeech>(EnemyLeech.All)) l.Kill();   // also the ones hiding in their hole
+    }
+
+    // ------------------------------------------------------------------ UI
+
+    void BuildOpenButton()
+    {
+        var b = Btn("DEBUG", transform, () => Show(true), Accent, Dark);
+        openButton = b.gameObject;
+        var rt = (RectTransform)b.transform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
+        rt.anchoredPosition = new Vector2(24f, -326f);   // under the minimap
+        rt.sizeDelta = new Vector2(150f, 62f);
+    }
+
+    void BuildPanel()
+    {
+        var p = NewRect("DebugPanel", transform);
+        p.anchorMin = p.anchorMax = p.pivot = new Vector2(0f, 1f);
+        p.anchoredPosition = new Vector2(16f, -100f);
+        p.sizeDelta = new Vector2(560f, 0f);
+        p.gameObject.AddComponent<Image>().color = PanelCol;
+        var vl = p.gameObject.AddComponent<VerticalLayoutGroup>();
+        vl.padding = new RectOffset(16, 16, 12, 16);
+        vl.spacing = 6;
+        vl.childControlWidth = true; vl.childControlHeight = true;
+        vl.childForceExpandWidth = true; vl.childForceExpandHeight = false;
+        p.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        panel = p.gameObject;
+
+        var title = NewRect("Title", p);
+        title.gameObject.AddComponent<LayoutElement>().preferredHeight = 50;
+        Label(title, "DEBUG", 34, Accent, TextAlignmentOptions.Left);
+        var close = Btn("X", title, () => Show(false), Danger, Color.white);
+        var crt = (RectTransform)close.transform;
+        crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(1f, 0.5f);
+        crt.anchoredPosition = Vector2.zero;
+        crt.sizeDelta = new Vector2(56f, 50f);
+
+        var infoRt = NewRect("Info", p);
+        infoRt.gameObject.AddComponent<LayoutElement>().preferredHeight = 56;
+        info = Label(infoRt, "", 20, new Color(0.9f, 0.88f, 0.82f), TextAlignmentOptions.TopLeft);
+        info.fontStyle = FontStyles.Normal;
+
+        BuildPage(p);
     }
 
     Transform Section(RectTransform parent, string name)
@@ -503,14 +225,31 @@ public class DebugMenu : MonoBehaviour
         return grid;
     }
 
+    /// On/off button: "NAME: ON" (green) / "NAME: OFF".
+    void Toggle(string name, Transform parent, Func<bool> get, Action<bool> set)
+    {
+        var b = Btn(name, parent, null);
+        var img = (Image)b.targetGraphic;
+        var label = b.GetComponentInChildren<TMP_Text>();
+        Action refresh = () =>
+        {
+            bool on = get();
+            label.text = name + ": " + (on ? "ON" : "OFF");
+            img.color = on ? Good : BtnCol;
+        };
+        b.onClick.AddListener(() => { set(!get()); refresh(); });
+        live.Add(refresh);
+        refresh();
+    }
+
     Button Btn(string text, Transform parent, Action onClick, Color? bg = null, Color? fg = null)
     {
         var rt = NewRect(text, parent);
         var img = rt.gameObject.AddComponent<Image>();
-        img.sprite = round; img.type = Image.Type.Sliced; img.color = bg ?? BtnCol;
+        img.color = bg ?? BtnCol;
         var b = rt.gameObject.AddComponent<Button>();
         b.targetGraphic = img;
-        b.onClick.AddListener(() => onClick());
+        if (onClick != null) b.onClick.AddListener(() => onClick());
         var l = NewRect("Label", rt);
         l.anchorMin = Vector2.zero; l.anchorMax = Vector2.one; l.offsetMin = new Vector2(4, 2); l.offsetMax = new Vector2(-4, -2);
         var t = Label(l, text, 22, fg ?? Color.white, TextAlignmentOptions.Center);
@@ -542,161 +281,6 @@ public class DebugMenu : MonoBehaviour
         infoT = 0f;
     }
 
-    // ------------------------------------------------------------------ actions
-
-    /// The factory nearest to the player (there can be several).
-    static BotFactory Fac()
-    {
-        var p = GameObject.FindWithTag("Player");
-        return p != null ? BotFactory.Nearest(p.transform.position) : (BotFactory.All.Count > 0 ? BotFactory.All[0] : null);
-    }
-
-    static void AddMats(int n) { if (Economy.Instance != null) Economy.Instance.AddMaterials(n); }
-
-    // ------------------------------------------------------------------ tool / weapon levels
-
-    // buttons whose text shows a level; refreshed while the panel is open
-    readonly List<KeyValuePair<TMP_Text, Func<string>>> live = new List<KeyValuePair<TMP_Text, Func<string>>>();
-
-    void Live(Button b, Func<string> text)
-    {
-        var t = b.GetComponentInChildren<TMP_Text>();
-        if (t == null) return;
-        live.Add(new KeyValuePair<TMP_Text, Func<string>>(t, text));
-        t.text = text();
-    }
-
-    void RefreshLive()
-    {
-        foreach (var kv in live)
-            if (kv.Key != null) kv.Key.text = kv.Value();
-    }
-
-    static string Lv(int lv, int max) => "\n<size=72%>LV " + lv + "/" + max + "</size>";
-
-    static string ToolLv(ToolKind k)
-    {
-        var tp = ToolProgress.Instance;
-        return tp != null ? Lv(tp.Level(k), tp.MaxLevel(k)) : "";
-    }
-
-    static string WeaponLv()
-    {
-        var wp = WeaponProgress.Instance;
-        return wp != null ? Lv(wp.level, wp.MaxLevel) : "";
-    }
-
-    // the weapon level lives on the player; a scene built before the Armory outpost doesn't have it yet
-    static WeaponProgress Wp()
-    {
-        if (WeaponProgress.Instance != null) return WeaponProgress.Instance;
-        var pw = PlayerWeapon.Instance;
-        return pw != null ? pw.gameObject.AddComponent<WeaponProgress>() : null;
-    }
-
-    static readonly Color LevelUp = new Color(0.61f, 1f, 0.42f), LevelSame = new Color(0.85f, 0.85f, 0.85f);
-
-    void StepTool(ToolKind k, int delta)
-    {
-        var tp = ToolProgress.Instance;
-        if (tp == null) { GameToast.Show("NO TOOL LEVELS IN THIS SCENE", LevelSame); return; }
-        int from = tp.Level(k);
-        tp.SetLevel(k, from + delta);
-        int to = tp.Level(k);
-        if (to == from) GameToast.Show(ToolProgress.Name(k) + (delta > 0 ? " IS MAX" : " IS LVL 1"), LevelSame);
-        else GameToast.Show(ToolProgress.Name(k) + " LVL " + to, LevelUp);
-        RefreshLive();
-    }
-
-    void StepWeapon(int delta)
-    {
-        var wp = Wp();
-        if (wp == null) { GameToast.Show("NO WEAPON SLOT IN THIS SCENE", LevelSame); return; }
-        int from = wp.level;
-        wp.SetLevel(from + delta);
-        if (wp.level == from) GameToast.Show(delta > 0 ? "WEAPON IS MAX" : "WEAPON IS LVL 1", LevelSame);
-        else GameToast.Show("WEAPON LVL " + wp.level, LevelUp);
-        RefreshLive();
-    }
-
-    void SetAllLevels(bool max)
-    {
-        var tp = ToolProgress.Instance;
-        if (tp != null)
-        {
-            tp.SetLevel(ToolKind.Shovel, max ? tp.MaxLevel(ToolKind.Shovel) : 1);
-            tp.SetLevel(ToolKind.Pickaxe, max ? tp.MaxLevel(ToolKind.Pickaxe) : 1);
-        }
-        var wp = Wp();
-        if (wp != null) wp.SetLevel(max ? wp.MaxLevel : 1);
-        GameToast.Show(max ? "SHOVEL, PICKAXE, WEAPON MAX" : "SHOVEL, PICKAXE, WEAPON LVL 1", max ? LevelUp : LevelSame);
-        RefreshLive();
-    }
-
-    static void WithUpgrades(Action<BuildingUpgrades> a)
-    {
-        var f = Fac();
-        if (f != null && f.Upgrades != null) a(f.Upgrades);
-    }
-
-    static DiskProgram FirstProgram()
-    {
-        foreach (var d in FindObjectsByType<DiskPickup>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-            if (d.program != null && d.program.FitsOn(RobotType.Gatherer)) return d.program;
-        var inv = PlayerInventory.Instance;
-        if (inv != null) foreach (var d in inv.disks) if (d.FitsOn(RobotType.Gatherer)) return d;
-        return null;
-    }
-
-    static void Spawn(int n, bool program)
-    {
-        var f = Fac();
-        if (f == null) return;
-        var prog = program ? FirstProgram() : null;
-        int before = ScoutBot.All.Count;
-        for (int i = 0; i < n; i++) f.DevSpawnNow();
-        if (prog != null)
-            for (int i = before; i < ScoutBot.All.Count; i++) ScoutBot.All[i].SetProgram(prog);
-    }
-
-    static void GiveBattery(Rarity r)
-    {
-        var inv = PlayerInventory.Instance;
-        if (inv == null) return;
-        foreach (var b in BatteryItem.LoadAll())
-            if (b.rarity == r) { if (!inv.AddBattery(b)) GameToast.Show("BATTERY SLOTS FULL", new Color(1f, 0.4f, 0.32f)); return; }
-    }
-
-    static void SetBattery(float f)
-    {
-        foreach (var b in ScoutBot.All) b.SetBattery01(f);
-    }
-
-    static void DeleteBots()
-    {
-        var list = new List<ScoutBot>(ScoutBot.All);
-        foreach (var b in list) Destroy(b.gameObject);
-    }
-
-    void CycleSpeed()
-    {
-        speedIndex = (speedIndex + 1) % speeds.Length;
-        Time.timeScale = speeds[speedIndex];
-        speedLabel.text = "SPEED x" + speeds[speedIndex];
-    }
-
-    static void Teleport(Transform target, float zOffset)
-    {
-        var p = GameObject.FindWithTag("Player");
-        if (p == null || target == null) return;
-        var cc = p.GetComponent<CharacterController>();
-        if (cc != null) cc.enabled = false;
-        var pos = target.position + new Vector3(0f, 0f, zOffset);
-        pos.y = GroundUtil.Height(pos, pos.y) + 0.1f;
-        p.transform.position = pos;
-        if (cc != null) cc.enabled = true;
-    }
-
     void OnDestroy()
     {
         Time.timeScale = 1f;
@@ -710,22 +294,14 @@ public class DebugMenu : MonoBehaviour
         infoT -= Time.unscaledDeltaTime;
         if (infoT > 0f) return;
         infoT = 0.4f;
-        RefreshLive();   // levels bought at an outpost show up too
+        foreach (var r in live) r();
 
-        int total = ScoutBot.All.Count, dead = 0, charging = 0, idle = 0;
-        foreach (var b in ScoutBot.All)
-        {
-            if (b.IsDown) dead++;
-            else if (b.SeekingCharge) charging++;
-            else if (b.Program == null) idle++;
-        }
-        int queue = 0;
-        foreach (var s in ChargingStation.All) queue += s.Queued;
-        var f = Fac();
-        string fac = f != null ? "Factory Lv " + (f.Upgrades != null ? f.Upgrades.Level : 1) + "  ·  build " + f.BuildTime.ToString("0.#") + "s  ·  queued " + f.Queued : "";
+        string step = TutorialFlow.Running ? "Tutorial: " + TutorialFlow.Current : "Tutorial: done";
         var ph = PlayerHealth.Instance;
-        string hp = ph != null ? "HP " + Mathf.CeilToInt(ph.Health.Current) + "/" + Mathf.RoundToInt(ph.Health.maxHP) + (PlayerHealth.GodMode ? " GOD" : "") + "  ·  enemies " + Health.All(Team.Enemy).Count + "  ·  " : "";
-        info.text = hp + "Bots " + total + "  ·  no disk " + idle + "  ·  charging " + charging + "  ·  queue " + queue + "  ·  dead " + dead +
-                    "\n" + fac + "  ·  " + Mathf.RoundToInt(1f / Mathf.Max(0.0001f, Time.unscaledDeltaTime)) + " fps";
+        string hp = ph != null ? "HP " + Mathf.CeilToInt(ph.Health.Current) + "/" + Mathf.RoundToInt(ph.Health.maxHP) : "";
+        var air = AirSupply.Instance;
+        string airText = air != null ? "  ·  air tank " + Mathf.RoundToInt(air.airSeconds) + "s" : "";
+        info.text = step + "  ·  enemies " + Health.All(Team.Enemy).Count +
+                    "\n" + hp + airText + "  ·  " + Mathf.RoundToInt(1f / Mathf.Max(0.0001f, Time.unscaledDeltaTime)) + " fps";
     }
 }

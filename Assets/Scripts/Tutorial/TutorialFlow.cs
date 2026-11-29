@@ -23,7 +23,9 @@ using UnityEngine;
 ///   9  BRICKS    pick up the bricks on the pad
 ///   10 UPGRADE   at the base the upgrade popup comes up; the hand taps UPGRADE: the pipe ring grows (expand effect)
 ///
-/// The lines the player says and all numbers are fields here. DEBUG > WORLD > GAME FLOW > SKIP TUTORIAL ends it.
+/// The lines the player says and all numbers are fields here.
+/// Testing: DEBUG > TUTORIAL > NEXT STEP finishes the current goal, SKIP ALL ends it.
+/// AutoMars > Skip Tutorial On Play (DevStart) starts the scene in the state the tutorial leaves behind.
 public class TutorialFlow : MonoBehaviour
 {
     public enum Step { None, Ship, Reveal, Walk, Enemy, Air, Shovel, Sand, Build, Unload, Bricks, Upgrade, Done }
@@ -38,6 +40,8 @@ public class TutorialFlow : MonoBehaviour
 
     [Tooltip("Off = no tutorial: the scene plays as before")]
     public bool playTutorial = true;
+    [Tooltip("Where the player stands when the tutorial is skipped (AutoMars > Skip Tutorial On Play, DEBUG > SKIP ALL). Empty = next to the base, towards the brick maker")]
+    public Transform skipSpawnPoint;
 
     [Header("Scene")]
     public Transform player;
@@ -151,6 +155,9 @@ public class TutorialFlow : MonoBehaviour
     SuctionGun tank;
     // things changed for the tutorial, to put back
     bool ringChanged, ringWas, airChanged, shipOk, upgraded;
+    // testing
+    bool startSkipped, skipStep;
+    EnemySpider tutorialEnemy;
     float airWas;
 
     // ------------------------------------------------------------------ lifecycle
@@ -159,6 +166,14 @@ public class TutorialFlow : MonoBehaviour
     {
         Instance = this;
         if (!playTutorial) { enabled = false; return; }
+        if (DevStart.SkipTutorial)
+        {
+            // testing: start as if the tutorial was already played. Not Running, so the base etc. start known
+            startSkipped = true;
+            if (player == null) { var pc = FindFirstObjectByType<JoystickPlayerController>(); if (pc != null) player = pc.transform; }
+            if (player != null) MovePlayer(EndSpot(), true);   // before the cameras look at it
+            return;
+        }
         Running = true;
         PlayerHealthHUD.BarHidden = true;   // comes on when the tutorial is done
         HomeBase.SandBlocked = true;        // the sand has to go into the brick maker
@@ -168,6 +183,7 @@ public class TutorialFlow : MonoBehaviour
 
     void Start()
     {
+        if (startSkipped) { StartSkipped(); return; }
         if (player == null)
         {
             var pc = FindFirstObjectByType<JoystickPlayerController>();
@@ -199,15 +215,124 @@ public class TutorialFlow : MonoBehaviour
         if (t == null || !Running) return;
         t.StopAllCoroutines();
         InfoPopup.CloseNow();
-        if (t.tools != null && !t.tools.hasSandTool)
-        {
-            t.tools.Give(PlayerTool.Shovel);
-            if (t.shovel != null) Destroy(t.shovel.gameObject);
-        }
-        if (t.brickSite != null && t.brickSite.state != OutpostState.Built) t.brickSite.CompleteNow();
-        if (t.baseDiscovery != null && !t.baseDiscovery.Discovered) t.baseDiscovery.Reveal();
+        t.ApplyEndState(true, true);
         t.Finish(false);
         GameToast.Show("TUTORIAL SKIPPED", Color.white);
+    }
+
+    /// Debug: finishes the current goal (does what the player would have done) and the tutorial goes on to the next one.
+    public static void SkipStep()
+    {
+        var t = Instance;
+        if (t == null || !Running) return;
+        t.skipStep = true;
+        InfoPopup.CloseNow();
+        switch (Current)
+        {
+            case Step.Enemy:
+                t.KillTutorialEnemy();
+                break;
+            case Step.Air:
+                if (t.home != null) t.MovePlayer(t.home.transform.position + Vector3.back * 2.5f, false);   // the pipe grabs him
+                break;
+            case Step.Shovel:
+                if (t.tools != null && !t.tools.hasSandTool) t.tools.Give(PlayerTool.Shovel);
+                if (t.shovel != null) { Destroy(t.shovel.gameObject); t.shovel = null; }
+                break;
+            case Step.Sand:
+                if (t.sandField != null) t.sandField.gameObject.SetActive(false);
+                break;
+            case Step.Build:
+                if (t.brickSite != null) t.brickSite.CompleteNow();
+                break;
+            case Step.Unload:
+                if (t.tank != null) t.tank.DevSetStored(0f);
+                break;
+            case Step.Bricks:
+                var bp = BaseUpgradePanel.Instance;
+                var eco = Economy.Instance;
+                int need = bp != null ? Mathf.Max(1, bp.NextCost) : 10;
+                if (eco != null && eco.bricks < need) eco.Add(ResourceKind.Bricks, need - eco.bricks);
+                break;
+            case Step.Upgrade:
+                if (t.pipe != null && !t.upgraded) t.pipe.SetLevel(t.pipe.level + 1);
+                t.upgraded = true;
+                break;
+        }
+        GameToast.Show("SKIPPED: " + Current.ToString().ToUpper(), Color.white);
+    }
+
+    // ------------------------------------------------------------------ skipping (testing)
+
+    /// AutoMars > Skip Tutorial On Play: the scene starts in the state the tutorial leaves behind.
+    void StartSkipped()
+    {
+        if (player == null) return;
+        tools = player.GetComponent<PlayerTools>();
+        tank = FindFirstObjectByType<SuctionGun>();
+        MovePlayer(EndSpot(), true);   // again, now that the ground mesh is there
+        ApplyEndState(false, false);   // (BaseDiscovery shows the base by itself when no tutorial runs)
+        int coins = 7 * stepCoins + sandCoins + finalCoins + enemyCoins - (brickSite != null ? brickSite.coinCost : 0);
+        if (coins > 0 && Economy.Instance != null) Economy.Instance.Add(ResourceKind.Coins, coins);   // what the goals would have paid
+        Current = Step.Done;
+        GameToast.Show("TUTORIAL SKIPPED (AutoMars > Skip Tutorial On Play)", Color.white);
+    }
+
+    /// What the tutorial leaves behind: shovel, sand pile gone, brick maker built, the pump gone (on the base pipe), base upgraded once.
+    void ApplyEndState(bool moveToBase, bool revealBase)
+    {
+        if (player == null) return;
+        if (tools == null) tools = player.GetComponent<PlayerTools>();
+        if (pipe == null) pipe = PipeTether.Instance;
+        KillTutorialEnemy();
+        if (moveToBase) MovePlayer(EndSpot(), true);
+        if (tools != null && !tools.hasSandTool) tools.Give(PlayerTool.Shovel);
+        if (shovel != null) { Destroy(shovel.gameObject); shovel = null; }
+        if (sandField != null && !sandField.IsCleared) sandField.gameObject.SetActive(false);
+        if (brickSite != null && brickSite.state != OutpostState.Built) brickSite.CompleteNow();
+        if (revealBase && baseDiscovery != null && !baseDiscovery.Discovered) baseDiscovery.Reveal();
+        if (pipe != null)
+        {
+            if (pipe.PackWorn) { var pack = pipe.BreakPack(); if (pack != null) Destroy(pack); }
+            if (pipe.level < 2) pipe.SetLevelQuiet(2);
+        }
+        if (endGoal != null && endGoal.GetComponent<FogRevealer>() == null)
+            endGoal.gameObject.AddComponent<FogRevealer>().radius = GoalReveal.Instance != null ? GoalReveal.Instance.keepLitRadius : 3.5f;   // as after the diamond reveal
+    }
+
+    void KillTutorialEnemy()
+    {
+        if (tutorialEnemy == null || tutorialEnemy.Health == null || tutorialEnemy.Health.IsDead) return;
+        tutorialEnemy.Health.invulnerable = false;
+        tutorialEnemy.Health.Kill();
+    }
+
+    /// Where the tutorial ends: the skip spawn point, else next to the base on the brick maker's side (inside the pipe ring).
+    Vector3 EndSpot()
+    {
+        if (skipSpawnPoint != null) return skipSpawnPoint.position;
+        Transform b = home != null ? home.transform : null;
+        if (b == null) return player.position;
+        Vector3 toward = brickSite != null ? Flat(brickSite.transform.position - b.position) : Vector3.back;
+        if (toward.sqrMagnitude < 0.01f) toward = Vector3.back;
+        toward.Normalize();
+        return b.position + toward * 3f + Vector3.Cross(Vector3.up, toward) * 2f;
+    }
+
+    void MovePlayer(Vector3 p, bool faceBrickMaker)
+    {
+        if (player == null) return;
+        p.y = GroundUtil.Height(p, p.y) + 0.05f;
+        var cc = player.GetComponent<CharacterController>();
+        bool was = cc != null && cc.enabled;
+        if (cc != null) cc.enabled = false;
+        player.position = p;
+        if (faceBrickMaker && brickSite != null)
+        {
+            Vector3 f = Flat(brickSite.transform.position - p);
+            if (f.sqrMagnitude > 0.01f) player.rotation = Quaternion.LookRotation(f.normalized, Vector3.up);
+        }
+        if (cc != null) cc.enabled = was;
     }
 
     // ------------------------------------------------------------------ the steps
@@ -223,19 +348,19 @@ public class TutorialFlow : MonoBehaviour
         air = player.GetComponent<AirSupply>();
 
         // 1 ---- the wreck: walk there, read the popup, OK
-        Current = Step.Ship;
+        Current = Step.Ship; skipStep = false;
         if (ship != null && !ship.repaired)
         {
             GoalBanner.Show(shipGoal, iconShip);
             GuideArrow.Point(ship.transform, Mathf.Max(1f, ship.interactRadius - 0.8f));
             TutorialHand.ShowDrag();
-            while (ship != null && !ship.Visited) yield return null;
+            while (ship != null && !ship.Visited && !skipStep) yield return null;
             TutorialHand.Hide();
             GuideArrow.Clear();
             yield return GoalBanner.Complete(stepCoins);
             GoalBanner.Show(shipOkGoal, iconShip);
             var sp = ShipPanel.Instance;
-            while (!shipOk)
+            while (!shipOk && !skipStep)
             {
                 bool showing = sp != null && sp.Showing;
                 if (showing) { GuideArrow.Clear(); TutorialHand.ShowTap(sp.ButtonRect); }
@@ -249,13 +374,13 @@ public class TutorialFlow : MonoBehaviour
         TutorialHand.Hide();
 
         // 2 ---- the camera shows the diamond
-        Current = Step.Reveal;
+        Current = Step.Reveal; skipStep = false;
         var reveal = GoalReveal.Play();
         if (reveal != null) yield return reveal;
         PlayerSpeech.Say(revealLine, 2.2f);
 
         // 3 ---- walking on: the scorpion
-        Current = Step.Walk;
+        Current = Step.Walk; skipStep = false;
         GoalBanner.Show(walkGoal, iconGoal);
         if (endGoal != null) GuideArrow.Point(endGoal, 3f);
         Vector3 from = player.position, walked;
@@ -265,19 +390,20 @@ public class TutorialFlow : MonoBehaviour
             yield return null;
             walked = Flat(player.position - from);
         }
-        while (walked.magnitude < moveBeforeAttack || Flat(player.position - shipPos).magnitude < enemyAfterShipDistance);
+        while (!skipStep && (walked.magnitude < moveBeforeAttack || Flat(player.position - shipPos).magnitude < enemyAfterShipDistance));
 
-        Current = Step.Enemy;
+        Current = Step.Enemy; skipStep = false;
         var enemy = SpawnEnemy(SpawnPoint(walked.normalized), pc);
+        tutorialEnemy = enemy;
         if (enemy != null)
         {
             var eh = enemy.Health;
             // it comes out of the dark; once it is on screen the game stops and warns the player
-            for (float t = 0f; t < 10f && enemy != null && !Seen(enemy.transform.position); t += Time.deltaTime) yield return null;
+            for (float t = 0f; t < 10f && enemy != null && !skipStep && !Seen(enemy.transform.position); t += Time.deltaTime) yield return null;
             yield return new WaitForSeconds(0.1f);
             GuideArrow.Clear();
             GoalBanner.Hide();
-            yield return InfoPopup.ShowAndWait(enemyPopupTitle, enemyPopupHeadline, enemyPopupText, popupScorpion != null ? popupScorpion : iconEnemy, InfoPopup.Danger);
+            if (!skipStep) yield return InfoPopup.ShowAndWait(enemyPopupTitle, enemyPopupHeadline, enemyPopupText, popupScorpion != null ? popupScorpion : iconEnemy, InfoPopup.Danger);
             PlayerSpeech.Say(enemyLine, 1.6f, true);
 
             bool stung = false;
@@ -286,7 +412,7 @@ public class TutorialFlow : MonoBehaviour
             if (hp != null) hp.OnDamaged += onPlayerHit;
             GoalBanner.Show(enemyGoal, iconEnemy, () => eh != null ? 1f - eh.Fraction : 1f);
             Vector3 last = enemy.transform.position;
-            while (enemy != null && eh != null && !eh.IsDead)
+            while (enemy != null && eh != null && !eh.IsDead && !skipStep)
             {
                 last = enemy.transform.position;
                 guard -= Time.deltaTime;
@@ -300,7 +426,7 @@ public class TutorialFlow : MonoBehaviour
         }
 
         // 4 ---- the pump is broken: to the base on the air tank
-        Current = Step.Air;
+        Current = Step.Air; skipStep = false;
         if (pipe != null && pipe.PackWorn)
         {
             // the leak gets worse, then the pump blows
@@ -320,11 +446,11 @@ public class TutorialFlow : MonoBehaviour
             GameToast.Show(pumpToast, Alert);
             if (pack != null) StartCoroutine(DropPack(pack));
             yield return new WaitForSeconds(1.1f);   // the pump tumbles off, the air circle comes up
-            yield return InfoPopup.ShowAndWait(pumpPopupTitle, pumpPopupHeadline, pumpPopupText, popupPump, InfoPopup.Danger);
+            if (!skipStep) yield return InfoPopup.ShowAndWait(pumpPopupTitle, pumpPopupHeadline, pumpPopupText, popupPump, InfoPopup.Danger);
             // where to go: the camera flies to the base, which lights up, and back
             if (baseDiscovery != null && !baseDiscovery.Discovered)
             {
-                var shot = GoalReveal.PlayAt(baseDiscovery.transform, baseCaption, 0f, BaseLightsUp);
+                var shot = skipStep ? null : GoalReveal.PlayAt(baseDiscovery.transform, baseCaption, 0f, BaseLightsUp);
                 if (shot != null) yield return shot;
                 else baseDiscovery.Reveal();
             }
@@ -347,7 +473,7 @@ public class TutorialFlow : MonoBehaviour
         }
 
         // 5 ---- the shovel in the ground
-        Current = Step.Shovel;
+        Current = Step.Shovel; skipStep = false;
         if (shovel != null && tools != null && !tools.hasSandTool)
         {
             GoalBanner.Show(shovelGoal, iconShovel);
@@ -358,18 +484,18 @@ public class TutorialFlow : MonoBehaviour
         }
 
         // 6 ---- dig the sand pile away
-        Current = Step.Sand;
-        if (sandField != null && !sandField.IsCleared)
+        Current = Step.Sand; skipStep = false;
+        if (sandField != null && sandField.isActiveAndEnabled && !sandField.IsCleared)
         {
             GoalBanner.Show(sandGoal, iconSand, () => sandField != null ? sandField.Progress : 1f);
             GuideArrow.Point(sandField.transform, Mathf.Max(sandField.size.x, sandField.size.y) * 0.5f + 0.5f);
-            while (sandField != null && !sandField.IsCleared) yield return null;
+            while (sandField != null && sandField.isActiveAndEnabled && !sandField.IsCleared) yield return null;
             GuideArrow.Clear();
             yield return GoalBanner.Complete(sandCoins);
         }
 
         // 7 ---- the ruin of the brick maker lay under the sand: repair it (its popup asks for coins)
-        Current = Step.Build;
+        Current = Step.Build; skipStep = false;
         if (brickSite != null && brickSite.state != OutpostState.Built)
         {
             var eco = Economy.Instance;
@@ -397,7 +523,7 @@ public class TutorialFlow : MonoBehaviour
         }
 
         // 8 ---- pour the sand into the machine
-        Current = Step.Unload;
+        Current = Step.Unload; skipStep = false;
         if (brickMaker != null && brickMaker.sandInput != null && tank != null && tank.Stored > 0.01f)
         {
             float start = Mathf.Max(0.01f, tank.Stored);
@@ -410,7 +536,7 @@ public class TutorialFlow : MonoBehaviour
         HomeBase.SandBlocked = false;
 
         // 9 ---- pick the bricks up
-        Current = Step.Bricks;
+        Current = Step.Bricks; skipStep = false;
         var panel = BaseUpgradePanel.Instance;
         int need = panel != null ? Mathf.Max(1, panel.NextCost) : 10;
         var economy = Economy.Instance;
@@ -432,7 +558,7 @@ public class TutorialFlow : MonoBehaviour
         }
 
         // 10 ---- upgrade the base: the ring grows
-        Current = Step.Upgrade;
+        Current = Step.Upgrade; skipStep = false;
         if (panel != null && !panel.IsMax)
         {
             panel.available = true;

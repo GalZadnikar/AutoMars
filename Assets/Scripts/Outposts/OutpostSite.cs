@@ -56,8 +56,12 @@ public class OutpostSite : MonoBehaviour
     public float builtMargin = 1.1f;
     [Tooltip("Own Z up to which the finished building is solid: a player standing behind it when the repair ends is set in front")]
     public float solidFrontZ = -0.5f;
-    [Tooltip("Flatten the ground under the plot (Tools > Trash Game > Bake Ground Leveling)")]
+    [Tooltip("When the building is finished, the ground under the plot is made flat at the plot's height (soft border into the slope)")]
     public bool levelGround = true;
+    [Tooltip("Flat area around the plot, on every side (m)")]
+    public float levelPadding = 0.6f;
+    [Tooltip("Width of the soft border from the flat area back into the slope (m)")]
+    public float levelBlend = 2.5f;
 
     [Header("State")]
     [Tooltip("State at the start. Buried needs the Sand Cover; without sand it starts as a ruin")]
@@ -203,6 +207,7 @@ public class OutpostSite : MonoBehaviour
         if (state == OutpostState.Buried && !SandLeft) state = OutpostState.Ruin;
         if (state != OutpostState.Buried && sandCover != null && sandCover.gameObject.activeSelf) sandCover.gameObject.SetActive(false);   // started further on (testing)
         ApplyState();
+        if (state == OutpostState.Built) LevelPlot();
     }
 
     void ApplyState()
@@ -366,6 +371,7 @@ public class OutpostSite : MonoBehaviour
         bpRoot = null; bpParts = null;
         state = OutpostState.Built;
         ApplyState();
+        LevelPlot();
         PushPlayerOut();
         if (building != null && building.GetComponent<BuildPop>() == null) building.AddComponent<BuildPop>();
 
@@ -449,6 +455,42 @@ public class OutpostSite : MonoBehaviour
         player.position = p;
         if (cc != null) cc.enabled = true;
     }
+
+    // ------------------------------------------------------------------ ground leveling
+
+    bool leveled;
+
+    /// The finished building gets flat ground: the plot (plus padding) at the plot's own height, a soft border back into the slope.
+    /// Remembered by GroundLeveler, so it survives the ground mesh being rebuilt.
+    void LevelPlot()
+    {
+        if (!levelGround || leveled) return;
+        leveled = true;
+        // a turned plot: its world-axis bounding box
+        float yaw = transform.eulerAngles.y * Mathf.Deg2Rad;
+        float c = Mathf.Abs(Mathf.Cos(yaw)), s = Mathf.Abs(Mathf.Sin(yaw));
+        Vector2 h = padSize * 0.5f + Vector2.one * Mathf.Max(0f, levelPadding);
+        var half = new Vector2(h.x * c + h.y * s, h.x * s + h.y * c);
+        var pad = new GroundLeveler.Pad { center = transform.position, half = half, target = transform.position.y };
+        GroundLeveler.FlattenMany(new List<GroundLeveler.Pad> { pad }, Mathf.Max(0.1f, levelBlend));
+        foreach (var ring in GetComponentsInChildren<GroundRing>(true)) ring.Rebuild();
+
+        // a player standing where the ground came up is lifted onto it
+        if (player != null)
+        {
+            Vector3 p = player.position;
+            float g = GroundUtil.Height(p, p.y);
+            if (g > p.y - 0.02f && Flat(p - transform.position) < Mathf.Max(half.x, half.y) * 1.5f + levelBlend)
+            {
+                var cc = player.GetComponent<CharacterController>();
+                if (cc != null) cc.enabled = false;
+                player.position = new Vector3(p.x, g + 0.05f, p.z);
+                if (cc != null) cc.enabled = true;
+            }
+        }
+    }
+
+    static float Flat(Vector3 v) { v.y = 0f; return v.magnitude; }
 
     /// Called by the popup after an upgrade was bought here.
     public void Upgraded()

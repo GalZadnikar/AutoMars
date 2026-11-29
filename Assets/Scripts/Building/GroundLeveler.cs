@@ -104,6 +104,8 @@ public static class GroundLeveler
     {
         if (pads == null || pads.Count == 0) return;
         applied.AddRange(pads);
+        LowPolyGround.Rebuilt -= Reapply;
+        LowPolyGround.Rebuilt += Reapply;   // re-applied if the ground mesh is regenerated
         Apply(pads, margin);
     }
 

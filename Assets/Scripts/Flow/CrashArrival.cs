@@ -7,7 +7,7 @@ using UnityEngine;
 /// Start of the game scene, right after the space intro (about 5 seconds, no control):
 ///   1 the white flash of the intro fades out; the ship streaks down from the sky, burning
 ///   2 it hits the ground short of its resting place, explodes in dust and skids into the pose it has in the scene
-///   3 the astronaut is thrown out of the wreck and lands where the Player stands in the scene
+///   3 at that first hit the astronaut is thrown out of the wreck (while it still skids) and lands where the Player stands
 ///   4 the camera blends to the normal follow camera, the bars slide away, the HUD fades in: control
 /// Plays when the scene was loaded by the intro, and (for testing) also when Play is pressed in this scene
 /// if `playWhenStartedDirectly` is on. SKIP jumps to the end.
@@ -116,10 +116,11 @@ public class CrashArrival : MonoBehaviour
     readonly List<float> lumpAlong = new List<float>();   // 0..1 along the skid; <0 = impact ring
     readonly List<DebrisPiece> debris = new List<DebrisPiece>();
     GameObject playerSmoke;
+    bool ejecting;
 
     void Awake()
     {
-        bool play = GameFlow.ArrivingFromIntro || playWhenStartedDirectly;
+        bool play = (GameFlow.ArrivingFromIntro || playWhenStartedDirectly) && !DevStart.SkipTutorial;
         GameFlow.ArrivingFromIntro = false;
         if (ship == null || player == null || arrivalCamera == null) play = false;
         Active = play;
@@ -229,7 +230,7 @@ public class CrashArrival : MonoBehaviour
             yield return null;
         }
 
-        // 2 CRASH
+        // 2 CRASH (first ground hit) - the astronaut is thrown out right now, while the ship still skids
         s.position = touch;
         Spawn(impactExplosion, touch, 1.6f);
         Spawn(impactDust, touch, 2.2f);
@@ -237,6 +238,8 @@ public class CrashArrival : MonoBehaviour
         CameraShake.Kick(crashShake, Vector3.up, 0.35f);
         foreach (var tr in trails) StopEmitting(tr);
         ship.StartDamageFX();
+        ejecting = true;
+        StartCoroutine(EjectPlayer(touch + Vector3.up * 1.6f));
 
         Quaternion hitRot = s.rotation;
         float nextDust = 0f, nextDig = 0.25f;
@@ -259,7 +262,9 @@ public class CrashArrival : MonoBehaviour
                 CrashFX.DirtBurst(g + side * 1.2f, side + flat * 0.4f, groundMat, Mathf.RoundToInt(Mathf.Lerp(8f, 2f, u)), Mathf.Lerp(7f, 3f, u), 0.3f);
                 nextDust = t + 0.12f;
             }
-            lookAt = Vector3.SmoothDamp(lookAt, Vector3.Lerp(compose, pos, 0.6f), ref lookVel, 0.18f);
+            Vector3 focus = Vector3.Lerp(compose, pos, 0.6f);
+            if (ejecting) focus = Vector3.Lerp(focus, player.position, 0.35f);   // keep the flying astronaut in frame
+            lookAt = Vector3.SmoothDamp(lookAt, focus, ref lookVel, 0.18f);
             AimCamera(0.3f + u * 0.2f, false);
             yield return null;
         }
@@ -269,39 +274,13 @@ public class CrashArrival : MonoBehaviour
         FinishDent();
         CameraShake.Kick(crashShake * 0.35f, Vector3.up, 0.2f);
 
-        for (float w = 0f; w < ejectDelay; w += Time.deltaTime)
+        // wait for the astronaut to land (if the flight is longer than the skid)
+        while (ejecting)
         {
-            lookAt = Vector3.SmoothDamp(lookAt, Vector3.Lerp(compose, shipRestPos, 0.4f), ref lookVel, 0.2f);
-            AimCamera(0.5f, false);
+            lookAt = Vector3.SmoothDamp(lookAt, Vector3.Lerp(compose, player.position, 0.4f), ref lookVel, 0.2f);
+            AimCamera(0.6f, false);
             yield return null;
         }
-
-        // 3 PLAYER thrown out
-        Vector3 ejectFrom = shipRestPos + Vector3.up * 1.6f;
-        ShowPlayer();
-        Spawn(landDust, ejectFrom, 1f);
-        if (ejectSmoke > 0f) playerSmoke = Attach(smokeTrail, player, new Vector3(0f, 0.9f, 0f), ejectSmoke);
-        const float midBody = 0.9f;   // flip around the belly, not the feet
-        for (float t = 0f; t < ejectTime; t += Time.deltaTime)
-        {
-            float u = t / ejectTime;
-            Vector3 pos = Vector3.Lerp(ejectFrom, playerRestPos, u) + Vector3.up * (4f * ejectHeight * u * (1f - u));
-            // blown backwards out of the wreck: faces the ship the whole time and does one backflip,
-            // so it lands already facing the right way (no turn at the end)
-            float flip = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u / 0.85f)) * 360f;
-            Quaternion rot = playerRestRot * Quaternion.Euler(-flip, 0f, 0f);
-            player.rotation = rot;
-            player.position = pos + Vector3.up * midBody - rot * (Vector3.up * midBody);
-            lookAt = Vector3.SmoothDamp(lookAt, Vector3.Lerp(compose, pos, 0.4f), ref lookVel, 0.2f);
-            AimCamera(0.5f + u * 0.3f, false);
-            yield return null;
-        }
-        player.position = playerRestPos;
-        player.rotation = playerRestRot;
-        StopEmitting(playerSmoke); playerSmoke = null;
-        Spawn(landDust, playerRestPos, 1.3f);
-        CrashFX.DirtBurst(playerRestPos, Vector3.zero, groundMat, 6, 3.5f, 0.2f);
-        CameraShake.Kick(0.35f, Vector3.up, 0.15f);
         if (!string.IsNullOrEmpty(hint)) CinematicOverlay.Caption(hint, hintColor, holdBeforeBlend + blendTime + 0.6f);
 
         for (float w = 0f; w < holdBeforeBlend; w += Time.deltaTime)
@@ -320,6 +299,36 @@ public class CrashArrival : MonoBehaviour
         StartCoroutine(FogBack(blendTime));
         for (float w = 0f; w < blendTime; w += Time.deltaTime) yield return null;
         Finish();
+    }
+
+    // 3 PLAYER thrown out of the wreck at the first impact; runs alongside the skid (camera is driven by Run)
+    IEnumerator EjectPlayer(Vector3 ejectFrom)
+    {
+        for (float w = 0f; w < ejectDelay; w += Time.deltaTime) yield return null;
+        Vector3 p0 = ship.transform.position + Vector3.up * 1.6f;   // leaves from where the ship is now
+        ShowPlayer();
+        Spawn(landDust, p0, 1f);
+        if (ejectSmoke > 0f) playerSmoke = Attach(smokeTrail, player, new Vector3(0f, 0.9f, 0f), ejectSmoke);
+        const float midBody = 0.9f;   // flip around the belly, not the feet
+        for (float t = 0f; t < ejectTime; t += Time.deltaTime)
+        {
+            float u = t / ejectTime;
+            Vector3 pos = Vector3.Lerp(p0, playerRestPos, u) + Vector3.up * (4f * ejectHeight * u * (1f - u));
+            // blown out of the wreck: faces the ship's resting place and does one backflip,
+            // so it lands already facing the right way (no turn at the end)
+            float flip = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(u / 0.85f)) * 360f;
+            Quaternion rot = playerRestRot * Quaternion.Euler(-flip, 0f, 0f);
+            player.rotation = rot;
+            player.position = pos + Vector3.up * midBody - rot * (Vector3.up * midBody);
+            yield return null;
+        }
+        player.position = playerRestPos;
+        player.rotation = playerRestRot;
+        StopEmitting(playerSmoke); playerSmoke = null;
+        Spawn(landDust, playerRestPos, 1.3f);
+        CrashFX.DirtBurst(playerRestPos, Vector3.zero, groundMat, 6, 3.5f, 0.2f);
+        CameraShake.Kick(0.35f, Vector3.up, 0.15f);
+        ejecting = false;
     }
 
     void Skip()

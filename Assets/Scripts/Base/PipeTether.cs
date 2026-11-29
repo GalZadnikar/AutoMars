@@ -620,6 +620,15 @@ public float Coverage(float x, float z, float margin, float soft)
         OnChanged?.Invoke();
     }
 
+    /// Same as SetLevel, without the ring-expand effect (game start / skipped tutorial).
+    public void SetLevelQuiet(int lv)
+    {
+        SetLevel(lv);
+        lastRange = Range;
+        EndExpandFx();
+    }
+
+
     // ------------------------------------------------------------------ H2O pump
 
     /// The pump becomes a small portable unit on the player's back, where the pipe used to plug in.
