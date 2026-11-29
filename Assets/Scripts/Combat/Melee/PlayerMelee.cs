@@ -28,7 +28,20 @@ public class PlayerMelee : MonoBehaviour
     [Tooltip("Swings only start when facing the target within this angle")]
     public float faceAngle = 50f;
 
-    [Header("Area hit")]
+    [Header("Target above the pickaxe's level")]
+    [Tooltip("Pickaxe level (set by ToolProgress). A target whose Required Level is higher can't be damaged: the pickaxe bounces off")]
+    public int power = 1;
+    [Tooltip("Seconds into a bounced swing when the next try may start (longer than a normal swing: try, clank, try ...)")]
+    public float failComboTime = 0.85f;
+    [Tooltip("Seconds the swing freezes when the pickaxe bounces off")]
+    public float failHitStop = 0.07f;
+    [Tooltip("Camera kick when the pickaxe bounces off")]
+    public float failShake = 0.1f;
+    [Tooltip("He stops after this many bounces and waits until the player moves again (0 = he never stops trying)")]
+    public int failTries = 2;
+
+    
+[Header("Area hit")]
     [Tooltip("One swing damages every target in reach, not only the one the player faces")]
     public bool hitAllInReach = true;
     [Tooltip("Extra reach for the other targets, on top of Range")]
@@ -56,13 +69,15 @@ public class PlayerMelee : MonoBehaviour
 
     static readonly int AttackL = Animator.StringToHash("Attack_L");
     static readonly int AttackR = Animator.StringToHash("Attack_R");
+    static readonly int AttackFail = Animator.StringToHash("Attack_Fail");
     static readonly int AttackSpeedId = Animator.StringToHash("AttackSpeed");
 
     Animator anim;
     JoystickPlayerController pc;
     MeleeTarget target;
-    bool swinging, hasSpeedParam;
-    int swingIndex;
+    MeleeTarget triedOn;
+    bool swinging, hasSpeedParam, failSwing, hasFailState;
+    int swingIndex, bounces;
     float swingT, stopT;
 
     void Awake()
@@ -71,6 +86,7 @@ public class PlayerMelee : MonoBehaviour
         pc = GetComponent<JoystickPlayerController>();
         foreach (var p in anim.parameters)
             if (p.nameHash == AttackSpeedId) hasSpeedParam = true;
+        hasFailState = anim.HasState(0, AttackFail);
         if (trail != null) trail.emitting = false;
     }
 
@@ -83,7 +99,7 @@ public class PlayerMelee : MonoBehaviour
         if (trail != null) trail.emitting = false;
     }
 
-    void Update()
+void Update()
     {
         // hit-stop runs on unscaled time, so the debug game-speed button doesn't stretch it
         if (stopT > 0f)
@@ -96,12 +112,17 @@ public class PlayerMelee : MonoBehaviour
         bool blocked = UIState.ModalOpen || UIState.BuildMode || PlayerHealth.KnockedOut || EnemyLeech.PlayerHeld;
         bool moving = pc != null && pc.RawInput.magnitude > pc.deadZone;
         target = blocked ? null : FindTarget();
-        Engaged = target != null && !moving;
+
+        // a target above the pickaxe's level: he tries a few times (the pickaxe bounces off), then leaves it alone until he walks again
+        if (moving || target != triedOn) { bounces = 0; triedOn = target; }
+        bool tooHard = target != null && target.TooHardFor(power);
+        bool gaveUp = tooHard && failTries > 0 && bounces >= failTries;
+        Engaged = target != null && !moving && !gaveUp;
 
         if (swinging)
         {
             swingT += Time.deltaTime * anim.speed * attackSpeed;
-            if (swingT >= comboTime) swinging = false;   // the next swing may start now
+            if (swingT >= (failSwing ? failComboTime : comboTime)) swinging = false;   // the next swing may start now
         }
 
         if (!Engaged)
@@ -122,32 +143,42 @@ public class PlayerMelee : MonoBehaviour
             angle = Quaternion.Angle(transform.rotation, look);
         }
 
-        if (!swinging && angle <= faceAngle) StartSwing();
+        if (!swinging && angle <= faceAngle) StartSwing(tooHard);
     }
 
-    void StartSwing()
+void StartSwing(bool tooHard)
     {
-        anim.CrossFadeInFixedTime(swingIndex == 0 ? AttackL : AttackR, crossFade, 0, 0f);
-        swingIndex = 1 - swingIndex;
+        // too hard a target: the overhead chop that bounces back (Attack_Fail); otherwise left / right / left ...
+        failSwing = tooHard && hasFailState;
+        if (failSwing) anim.CrossFadeInFixedTime(AttackFail, crossFade, 0, 0f);
+        else
+        {
+            anim.CrossFadeInFixedTime(swingIndex == 0 ? AttackL : AttackR, crossFade, 0, 0f);
+            swingIndex = 1 - swingIndex;
+        }
         swingT = 0f;
         swinging = true;
     }
 
-    MeleeTarget FindTarget()
+MeleeTarget FindTarget()
     {
         // keep the current one a little longer than the reach, so it doesn't flicker at the edge
-        if (target != null && target.Alive && EdgeDistance(target) <= range + 0.4f) return target;
-        MeleeTarget best = null;
-        float bestD = range;
+        bool keep = target != null && target.Alive && EdgeDistance(target) <= range + 0.4f;
+        if (keep && !target.TooHardFor(power)) return target;
+        // something he can break always wins over something above the pickaxe's level
+        MeleeTarget best = null, bestHard = null;
+        float bestD = range, bestHardD = range;
         var all = MeleeTarget.All;
         for (int i = 0; i < all.Count; i++)
         {
             var t = all[i];
             if (t == null || !t.Alive) continue;
             float d = EdgeDistance(t);
-            if (d <= bestD) { bestD = d; best = t; }
+            if (t.TooHardFor(power)) { if (d <= bestHardD) { bestHardD = d; bestHard = t; } }
+            else if (d <= bestD) { bestD = d; best = t; }
         }
-        return best;
+        if (best != null) return best;
+        return keep ? target : bestHard;
     }
 
     float EdgeDistance(MeleeTarget t)
@@ -165,6 +196,7 @@ public void MeleeHit()
         if (target == null || !target.Alive) return;
         if (EdgeDistance(target) > range + 0.6f) return;
         Vector3 tip = weaponTip != null ? weaponTip.position : transform.position + Vector3.up * 1.2f + transform.forward * 0.8f;
+        if (target.TooHardFor(power)) { Bounce(target, tip); return; }
         bool killed = HitOne(target, tip);
 
         if (hitAllInReach)
@@ -177,6 +209,7 @@ public void MeleeHit()
                 if (i >= all.Count) continue;
                 var t = all[i];
                 if (t == null || t == target || !t.Alive) continue;
+                if (t.TooHardFor(power)) continue;   // above the pickaxe's level: the side of the swing does nothing to it
                 if (EdgeDistance(t) > range + areaExtraRange) continue;
                 if (areaArc < 360f)
                 {
@@ -194,6 +227,24 @@ public void MeleeHit()
         {
             anim.speed = 0f;
             stopT = stop;
+        }
+    }
+
+    /// The pickaxe is below the target's level: no damage. The target flashes and shows its 'LVL n NEEDED' tag,
+    /// sparks fly, and the swing clip (Attack_Fail) throws the pickaxe back.
+    void Bounce(MeleeTarget t, Vector3 from)
+    {
+        Vector3 dir = t.transform.position - transform.position; dir.y = 0f;
+        dir = dir.sqrMagnitude > 0.0001f ? dir.normalized : transform.forward;
+        var tp = ToolProgress.Instance;
+        t.Deflect(t.HitPoint(from), dir, tp != null ? tp.Icon(ToolKind.Pickaxe) : null);
+        bounces++;
+        CameraShake.Kick(failShake);
+        if (trail != null) trail.emitting = false;
+        if (failHitStop > 0f)
+        {
+            anim.speed = 0f;
+            stopT = failHitStop;
         }
     }
 

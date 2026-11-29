@@ -188,6 +188,7 @@ public class ToolProgress : MonoBehaviour
             shovel.bite = l.bite;
             shovel.reach = l.reach;
             shovel.attackSpeed = l.digSpeed;
+            shovel.power = shovelLevel;   // against tough sand: sand of a higher level than this bounces the shovel
         }
         if (melee != null && pickaxeLevels.Count > 0)
         {
@@ -195,6 +196,7 @@ public class ToolProgress : MonoBehaviour
             melee.damage = l.damage;
             melee.attackSpeed = l.swingSpeed;
             melee.range = l.reach;
+            melee.power = pickaxeLevel;   // rocks with a higher Required Level bounce the pickaxe
         }
         if (pickaxeModels != null && pickaxeModels.Length > 0)
         {

@@ -32,7 +32,12 @@ public class MeleeTarget : MonoBehaviour
     public Color debrisColor = new Color(0.6f, 0.5f, 0.42f);
     public float fxSize = 1f;
 
-    [Header("Reward")]
+    [Header("Level")]
+    [Tooltip("Pickaxe level needed to damage this (0 or 1 = any pickaxe). A weaker pickaxe bounces off: no damage, and a 'LVL n NEEDED' tag pops up")]
+    public int requiredLevel;
+
+    
+[Header("Reward")]
     [Tooltip("Stone the player gets when this breaks (0 = nothing)")]
     public int stoneYield;
 
@@ -59,7 +64,7 @@ public class MeleeTarget : MonoBehaviour
     Vector3 baseScale, punchDir;
     Quaternion baseRot;
     bool flashing, punching, broken, barWasShown;
-    float flashT, punchAge, respawnT;
+    float flashT, punchAge, respawnT, punchMul = 1f;
 
     void Awake()
     {
@@ -129,8 +134,28 @@ public class MeleeTarget : MonoBehaviour
         punching = true;
         punchAge = 0f;
         punchDir = dir;
+        punchMul = 1f;
         return broken;
     }
+
+
+    /// Is this above a tool of this level?
+    public bool TooHardFor(int toolLevel) => requiredLevel > toolLevel;
+
+    /// A blow from a tool that is too weak: no damage. It shivers a little (no white flash), sparks fly off
+    /// and the 'LVL n NEEDED' tag pops up above it.
+public void Deflect(Vector3 point, Vector3 dir, Sprite toolIcon)
+    {
+        if (!Alive) return;
+        // no white flash: the flash means damage, and a deflected blow does none. Just sparks and a small shiver.
+        CombatFX.MeleeHit(point, -dir, new Color(1f, 0.92f, 0.6f), fxSize * 0.7f);
+        LevelNeededPopup.Show(this, transform.position + Vector3.up * (hp.barHeight + 0.7f), toolIcon, requiredLevel);
+        punching = true;
+        punchAge = 0f;
+        punchDir = dir;
+        punchMul = 0.45f;
+    }
+
 
     /// Alive again at full HP (for objects with breakOnDeath off, whose own script decides when).
     public void Revive()
@@ -170,6 +195,7 @@ public class MeleeTarget : MonoBehaviour
         SetShown(true);
         punching = true;   // pops back in with a little bounce
         punchAge = 0f;
+        punchMul = 1f;
         punchDir = Vector3.zero;
     }
 
@@ -190,14 +216,14 @@ public class MeleeTarget : MonoBehaviour
             {
                 // squashed most on the contact frame, then springs back with a fading wobble
                 float wave = Mathf.Cos(k * Mathf.PI * 3f) * (1f - k);
-                float s = punchScale * wave;
+                float s = punchScale * punchMul * wave;
                 visual.localScale = Vector3.Scale(baseScale, new Vector3(1f + s, 1f - s, 1f + s));
                 Quaternion parentRot = visual.parent != null ? visual.parent.rotation : Quaternion.identity;
                 Quaternion rest = visual == transform ? baseRot : parentRot * baseRot;
                 if (punchDir.sqrMagnitude > 0.0001f)
                 {
                     Vector3 axis = Vector3.Cross(Vector3.up, punchDir);
-                    visual.rotation = Quaternion.AngleAxis(tiltDegrees * wave, axis) * rest;
+                    visual.rotation = Quaternion.AngleAxis(tiltDegrees * punchMul * wave, axis) * rest;
                 }
             }
         }

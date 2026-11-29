@@ -21,7 +21,7 @@ public static class MeleeClipBuilder
 
     class Swing
     {
-        public string name, file;
+        public string name, file, folder = SrcFolder;
         // time in the new clip (seconds) -> frame of the Mixamo clip (30 fps)
         // knots: 0 start of wind-up, 1 start of strike, 2 CONTACT, 3 end of follow-through, 4 end of settle
         public float[] time, frame;
@@ -37,73 +37,155 @@ public static class MeleeClipBuilder
                     time = new[] { 0f, 0.16f, 0.22f, 0.34f, 0.62f }, frame = new[] { 28f, 32.5f, 36f, 39.5f, 41.5f } },
     };
 
-    [MenuItem("Tools/AutoMars/Rebuild Melee Clips")]
+[MenuItem("Tools/AutoMars/Rebuild Melee Clips")]
     public static void Build()
+    {
+        EnsureFolders();
+        var clips = new List<AnimationClip>();
+        foreach (var sw in Swings)
+        {
+            var c = BuildSwing(sw);
+            if (c == null) return;
+            clips.Add(c);
+        }
+        clips.Add(BuildDig("Dig", DigKeys, DigQuickTimes, 0.08f, 0.17f, 0.29f, 0.40f));
+        clips.Add(BuildDig("DigHeavy", DigKeys, DigHeavyTimes, 0.46f, 0.42f, 0.53f, 0.64f));
+        BuildController(clips);
+        AssetDatabase.SaveAssets();
+        Debug.Log("MeleeClipBuilder: rebuilt " + clips.Count + " swing clips in " + OutFolder);
+        BuildFail();
+    }
+
+    /// Only the "tool is too weak" clips (Attack_Fail, DigFail) and the Legs layer. The other clips are not touched,
+    /// so hand edits to them survive.
+    [MenuItem("Tools/AutoMars/Rebuild Fail Clips + Legs Layer")]
+    public static void BuildFail()
+    {
+        EnsureFolders();
+        var clips = new List<AnimationClip>();
+        var fail = BuildSwing(FailSwing);
+        if (fail == null) return;
+        clips.Add(fail);
+        clips.Add(BuildDig("DigFail", DigFailKeys, DigFailTimes, 0.10f, 0.20f, -1f, 0.30f));
+        BuildController(clips);
+        BuildLegsLayer();
+        AssetDatabase.SaveAssets();
+        Debug.Log("MeleeClipBuilder: rebuilt Attack_Fail, DigFail and the Legs layer in " + OutFolder);
+    }
+
+    static void EnsureFolders()
     {
         if (!AssetDatabase.IsValidFolder("Assets/Animations")) AssetDatabase.CreateFolder("Assets", "Animations");
         if (!AssetDatabase.IsValidFolder(OutFolder)) AssetDatabase.CreateFolder("Assets/Animations", "Player");
+    }
 
+    /// One Mixamo clip -> a retimed clip on the astronaut's own rig, with the swing's Animation Events.
+    static AnimationClip BuildSwing(Swing sw)
+    {
         // rest position of the armature in both rigs + the size ratio between them
         Transform rig = AssetDatabase.LoadAssetAtPath<GameObject>(RigModel).transform.Find("Armature");
         Transform mix = AssetDatabase.LoadAssetAtPath<GameObject>(MixamoModel).transform.Find("Armature");
         float ratio = rig.Find("Root/Body_Upper").localPosition.magnitude / mix.Find("Root/Body_Upper").localPosition.magnitude;
         Vector3 rigRest = rig.localPosition, mixRest = mix.localPosition;
 
-        var clips = new List<AnimationClip>();
-        foreach (var sw in Swings)
+        AnimationClip src = null;
+        foreach (var o in AssetDatabase.LoadAllAssetsAtPath(sw.folder + sw.file + ".fbx"))
+            if (o is AnimationClip c && !c.name.StartsWith("__preview")) src = c;
+        if (src == null) { Debug.LogError("MeleeClipBuilder: no clip in " + sw.folder + sw.file); return null; }
+
+        string path = OutFolder + "/" + sw.name + ".anim";
+        var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
+        bool isNew = clip == null;
+        if (isNew) clip = new AnimationClip();
+        else clip.ClearCurves();
+        clip.name = sw.name;
+        clip.frameRate = OutFps;
+
+        float length = sw.time[sw.time.Length - 1];
+        int n = Mathf.RoundToInt(length * OutFps);
+        foreach (var b in AnimationUtility.GetCurveBindings(src))
         {
-            AnimationClip src = null;
-            foreach (var o in AssetDatabase.LoadAllAssetsAtPath(SrcFolder + sw.file + ".fbx"))
-                if (o is AnimationClip c && !c.name.StartsWith("__preview")) src = c;
-            if (src == null) { Debug.LogError("MeleeClipBuilder: no clip in " + sw.file); return; }
-
-            string path = OutFolder + "/" + sw.name + ".anim";
-            var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
-            bool isNew = clip == null;
-            if (isNew) clip = new AnimationClip();
-            else clip.ClearCurves();
-            clip.name = sw.name;
-            clip.frameRate = OutFps;
-
-            float length = sw.time[sw.time.Length - 1];
-            int n = Mathf.RoundToInt(length * OutFps);
-            foreach (var b in AnimationUtility.GetCurveBindings(src))
+            var curve = AnimationUtility.GetEditorCurve(src, b);
+            bool rootPos = b.path == "" && b.propertyName.StartsWith("m_LocalPosition");
+            int axis = b.propertyName.EndsWith(".x") ? 0 : b.propertyName.EndsWith(".y") ? 1 : 2;
+            var keys = new Keyframe[n + 1];
+            for (int i = 0; i <= n; i++)
             {
-                var curve = AnimationUtility.GetEditorCurve(src, b);
-                bool rootPos = b.path == "" && b.propertyName.StartsWith("m_LocalPosition");
-                int axis = b.propertyName.EndsWith(".x") ? 0 : b.propertyName.EndsWith(".y") ? 1 : 2;
-                var keys = new Keyframe[n + 1];
-                for (int i = 0; i <= n; i++)
-                {
-                    float t = i / OutFps;
-                    float v = curve.Evaluate(Map(sw, t) / SrcFps);
-                    if (rootPos) v = rigRest[axis] + (v - mixRest[axis]) * ratio;
-                    keys[i] = new Keyframe(t, v);
-                }
-                var outCurve = new AnimationCurve(keys);
-                for (int i = 0; i <= n; i++) outCurve.SmoothTangents(i, 0f);
-                string p = b.path == "" ? "Armature" : "Armature/" + b.path;
-                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve(p, typeof(Transform), b.propertyName), outCurve);
+                float t = i / OutFps;
+                float v = curve.Evaluate(Map(sw, t) / SrcFps);
+                if (rootPos) v = rigRest[axis] + (v - mixRest[axis]) * ratio;
+                keys[i] = new Keyframe(t, v);
             }
-            clip.EnsureQuaternionContinuity();
-
-            AnimationUtility.SetAnimationEvents(clip, new[]
-            {
-                new AnimationEvent { time = sw.time[1], functionName = "MeleeTrail", intParameter = 1 },
-                new AnimationEvent { time = sw.time[2], functionName = "MeleeHit" },
-                new AnimationEvent { time = sw.time[3], functionName = "MeleeTrail", intParameter = 0 },
-            });
-
-            if (isNew) AssetDatabase.CreateAsset(clip, path);
-            else EditorUtility.SetDirty(clip);
-            clips.Add(clip);
+            var outCurve = new AnimationCurve(keys);
+            for (int i = 0; i <= n; i++) outCurve.SmoothTangents(i, 0f);
+            string p = b.path == "" ? "Armature" : "Armature/" + b.path;
+            AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve(p, typeof(Transform), b.propertyName), outCurve);
         }
+        clip.EnsureQuaternionContinuity();
 
-        clips.Add(BuildDig("Dig", DigQuickTimes, 0.08f, 0.17f, 0.29f, 0.40f));
-        clips.Add(BuildDig("DigHeavy", DigHeavyTimes, 0.46f, 0.42f, 0.53f, 0.64f));
-        BuildController(clips);
-        AssetDatabase.SaveAssets();
-        Debug.Log("MeleeClipBuilder: rebuilt " + clips.Count + " swing clips in " + OutFolder);
+        AnimationUtility.SetAnimationEvents(clip, new[]
+        {
+            new AnimationEvent { time = sw.time[1], functionName = "MeleeTrail", intParameter = 1 },
+            new AnimationEvent { time = sw.time[2], functionName = "MeleeHit" },
+            new AnimationEvent { time = sw.time[3], functionName = "MeleeTrail", intParameter = 0 },
+        });
+
+        if (isNew) AssetDatabase.CreateAsset(clip, path);
+        else EditorUtility.SetDirty(clip);
+        return clip;
+    }
+
+    /// "Legs" layer: only the leg bones, playing Run. Its weight is 0 until the game blends it in
+    /// (JoystickPlayerController, while he digs forward), so the feet step under a dig clip that keeps them planted.
+    static void BuildLegsLayer()
+    {
+        var ctrl = AssetDatabase.LoadAssetAtPath<AnimatorController>(ControllerPath);
+        if (ctrl == null) return;
+
+        var mask = AssetDatabase.LoadAssetAtPath<AvatarMask>(LegsMaskPath);
+        if (mask == null) { mask = new AvatarMask(); AssetDatabase.CreateAsset(mask, LegsMaskPath); }
+        var model = AssetDatabase.LoadAssetAtPath<GameObject>(RigModel);
+        var all = model.GetComponentsInChildren<Transform>(true);
+        mask.transformCount = all.Length;
+        for (int i = 0; i < all.Length; i++)
+        {
+            string p = AnimationUtility.CalculateTransformPath(all[i], model.transform);
+            mask.SetTransformPath(i, p);
+            mask.SetTransformActive(i, p.Contains("Foot_"));   // Foot_1/2 (the leg bones) and their IK bones, both sides
+        }
+        EditorUtility.SetDirty(mask);
+
+        bool hasSpeed = false;
+        foreach (var p in ctrl.parameters) if (p.name == "LegSpeed") hasSpeed = true;
+        if (!hasSpeed)
+            ctrl.AddParameter(new AnimatorControllerParameter { name = "LegSpeed", type = AnimatorControllerParameterType.Float, defaultFloat = 1f });
+
+        Motion run = null;
+        foreach (var s in ctrl.layers[0].stateMachine.states) if (s.state.name == "Run") run = s.state.motion;
+
+        int li = -1;
+        for (int i = 0; i < ctrl.layers.Length; i++) if (ctrl.layers[i].name == "Legs") li = i;
+        if (li < 0)
+        {
+            var sm = new AnimatorStateMachine { name = "Legs", hideFlags = HideFlags.HideInHierarchy };
+            AssetDatabase.AddObjectToAsset(sm, ctrl);
+            ctrl.AddLayer(new AnimatorControllerLayer { name = "Legs", stateMachine = sm, defaultWeight = 0f, blendingMode = AnimatorLayerBlendingMode.Override });
+            li = ctrl.layers.Length - 1;
+        }
+        var layers = ctrl.layers;
+        layers[li].avatarMask = mask;
+        layers[li].defaultWeight = 0f;
+        var lsm = layers[li].stateMachine;
+        AnimatorState st = null;
+        foreach (var s in lsm.states) if (s.state.name == "RunLegs") st = s.state;
+        if (st == null) st = lsm.AddState("RunLegs", new Vector3(300f, 100f, 0f));
+        st.motion = run;
+        st.speed = 1f;
+        st.speedParameterActive = true;
+        st.speedParameter = "LegSpeed";
+        lsm.defaultState = st;
+        ctrl.layers = layers;
+        EditorUtility.SetDirty(ctrl);
     }
 
     // ------------------------------------------------------------------ shovel dig (keyed in code, no Mixamo clip)
@@ -131,7 +213,32 @@ public static class MeleeClipBuilder
     // heavy: slow press down (0.16 -> 0.42), short hold, then a fast snap up (0.06 s) - the sand goes with the snap
     static readonly float[] DigHeavyTimes = { 0f, 0.16f, 0.42f, 0.49f, 0.55f, 0.61f, 0.84f };
 
-    static AnimationClip BuildDig(string clipName, float[] times, float trailOn, float hit, float toss, float trailOff)
+    // Bounced dig (the sand is above the shovel's level): the same thrust, but the blade stops on the crust and the
+    // shovel is thrown back up with a short shiver. No toss.
+    static readonly DigKey[] DigFailKeys =
+    {
+        new DigKey { pitch = 4f,   yaw = 0f,   drop = 0.00f, right = new Vector3(0.15f, -0.20f, 1f),    left = new Vector3(0.45f, -0.45f, 0.8f) },    // ready
+        new DigKey { pitch = -3f,  yaw = 26f,  drop = 0.00f, right = new Vector3(0.35f, 0.05f, 0.8f),   left = new Vector3(0.55f, -0.30f, 0.7f) },    // pull back (bigger)
+        new DigKey { pitch = 14f,  yaw = -18f, drop = 0.08f, right = new Vector3(0.00f, -0.50f, 1f),    left = new Vector3(0.30f, -0.65f, 0.8f) },    // thrust = CONTACT, stops on the crust
+        new DigKey { pitch = -15f, yaw = 16f,  drop = 0.00f, right = new Vector3(0.28f, 0.42f, 0.7f),   left = new Vector3(0.50f, 0.08f, 0.7f) },     // thrown back
+        new DigKey { pitch = -6f,  yaw = 6f,   drop = 0.02f, right = new Vector3(0.20f, 0.16f, 0.9f),   left = new Vector3(0.45f, -0.12f, 0.8f) },    // shiver forward
+        new DigKey { pitch = -11f, yaw = 11f,  drop = 0.00f, right = new Vector3(0.25f, 0.30f, 0.8f),   left = new Vector3(0.50f, 0.00f, 0.75f) },    // and back
+        new DigKey { pitch = 4f,   yaw = 0f,   drop = 0.00f, right = new Vector3(0.15f, -0.20f, 1f),    left = new Vector3(0.45f, -0.45f, 0.8f) },    // ready
+    };
+    static readonly float[] DigFailTimes = { 0f, 0.10f, 0.20f, 0.27f, 0.36f, 0.46f, 0.85f };
+
+    // Bounced pickaxe swing (the target is above the pickaxe's level), from Mixamo "Standing Melee Attack Downward":
+    // wind-up over the head, fast chop down, CONTACT, then the same frames backwards - the pickaxe is thrown back up -
+    // a short shiver, and it ends raised, ready for the next try.
+    static readonly Swing FailSwing = new Swing
+    {
+        name = "Attack_Fail", file = "Astronaut@Standing Melee Attack Downward", folder = OutFolder + "/",
+        time = new[] { 0f, 0.22f, 0.30f, 0.37f, 0.46f, 0.56f, 0.90f }, frame = new[] { 9f, 20f, 26f, 22.3f, 23.3f, 22f, 13f },
+    };
+    const string LegsMaskPath = OutFolder + "/AstronautLegs.mask";
+
+
+    static AnimationClip BuildDig(string clipName, DigKey[] keys, float[] times, float trailOn, float hit, float toss, float trailOff)
     {
         var model = AssetDatabase.LoadAssetAtPath<GameObject>(RigModel);
         AnimationClip idle = null;
@@ -169,9 +276,9 @@ public static class MeleeClipBuilder
             var pos = new[] { new AnimationCurve(), new AnimationCurve(), new AnimationCurve() };
             var lastQ = (Quaternion[])baseRot.Clone();
 
-            for (int ki = 0; ki < DigKeys.Length; ki++)
+            for (int ki = 0; ki < keys.Length; ki++)
             {
-                var key = DigKeys[ki];
+                var key = keys[ki];
                 float kt = times[ki];
                 for (int i = 0; i < bones.Count; i++) bones[i].localRotation = baseRot[i];
                 arm.position = basePos + Vector3.down * key.drop;
@@ -205,13 +312,15 @@ public static class MeleeClipBuilder
         }
         finally { Object.DestroyImmediate(go); }
 
-        AnimationUtility.SetAnimationEvents(clip, new[]
+        var events = new List<AnimationEvent>
         {
             new AnimationEvent { time = trailOn, functionName = "MeleeTrail", intParameter = 1 },
             new AnimationEvent { time = hit, functionName = "MeleeHit" },
-            new AnimationEvent { time = toss, functionName = "DigToss" },
-            new AnimationEvent { time = trailOff, functionName = "MeleeTrail", intParameter = 0 },
-        });
+        };
+        if (toss >= 0f) events.Add(new AnimationEvent { time = toss, functionName = "DigToss" });   // the bounced dig tosses nothing
+        events.Add(new AnimationEvent { time = trailOff, functionName = "MeleeTrail", intParameter = 0 });
+        events.Sort((a, b) => a.time.CompareTo(b.time));
+        AnimationUtility.SetAnimationEvents(clip, events.ToArray());
         if (isNew) AssetDatabase.CreateAsset(clip, path);
         else EditorUtility.SetDirty(clip);
         return clip;

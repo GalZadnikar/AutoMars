@@ -17,6 +17,12 @@ public class JoystickPlayerController : MonoBehaviour
     public float gravity = 20f;
     [Range(0f, 0.5f)] public float deadZone = 0.1f;
 
+    [Header("Legs during a tool animation (digging walk)")]
+    [Tooltip("Stride at a very slow walk, as a share of the run stride (the Legs layer's weight). Lower = shorter steps")]
+    [Range(0f, 1f)] public float slowStride = 0.65f;
+    [Tooltip("Step rate at a very slow walk (Run clip speed; the normal run plays at 1.5)")]
+    public float slowStepRate = 0.75f;
+
     /// Multiplies moveSpeed; other systems set it (e.g. the suction gun slows you while sucking). 1 = normal.
     [System.NonSerialized] public float speedMultiplier = 1f;
     /// A second multiplier for the tool in the hands (the shovel walks slowly while digging). 1 = normal.
@@ -38,11 +44,25 @@ public class JoystickPlayerController : MonoBehaviour
         pushVelocity = velocity;
     }
     static readonly int AnimationPar = Animator.StringToHash("AnimationPar");
+    static readonly int LegSpeedId = Animator.StringToHash("LegSpeed");
+
+    // "Legs" Animator layer (feet only, plays Run): blended in while another animation holds the body during movement
+    // (digging forward with the shovel), so the feet keep stepping instead of sliding.
+    int legsLayer = -1;
+    bool hasLegSpeed;
+    float legsWeight, legsSpeed, legsNow, legsWindow;
+    Vector3 legsLastPos;
 
     void Awake()
     {
         controller = GetComponent<CharacterController>();
         anim = GetComponentInChildren<Animator>();
+        if (anim != null && anim.runtimeAnimatorController != null)
+        {
+            legsLayer = anim.GetLayerIndex("Legs");
+            foreach (var p in anim.parameters)
+                if (p.nameHash == LegSpeedId) hasLegSpeed = true;
+        }
         if (cameraTransform == null && Camera.main != null) cameraTransform = Camera.main.transform;
     }
 
@@ -114,5 +134,30 @@ public class JoystickPlayerController : MonoBehaviour
         controller.Move(velocity * Time.deltaTime);
 
         if (anim != null) anim.SetInteger(AnimationPar, moving && !suppressRunAnim ? 1 : 0);
+
+        if (anim != null && legsLayer >= 0)
+        {
+            // only as much as he really moves: pushing against sand he can't enter keeps the feet planted
+            // measured from where he really got to since the last frame (not controller.velocity: SandBlocker pushes him
+            // back out of sand he can't enter, and the feet would run on the spot)
+            // over 0.1 s windows, so that jitter adds up to nothing
+            legsWindow += Time.deltaTime;
+            if (legsWindow >= 0.1f)
+            {
+                Vector3 moved = transform.position - legsLastPos; moved.y = 0f;
+                legsNow = Mathf.Min(moved.magnitude / legsWindow, moveSpeed * 1.5f);
+                legsLastPos = transform.position;
+                legsWindow = 0f;
+            }
+            legsSpeed = Mathf.Lerp(legsSpeed, legsNow, 1f - Mathf.Exp(-12f * Time.deltaTime));
+            float speed = legsSpeed;
+            float share = Mathf.Clamp01(speed / Mathf.Max(0.1f, moveSpeed));
+            // slow digging walk = shorter and slower steps (a full run stride at 1 m/s would slide)
+            float want = moving && suppressRunAnim ? Mathf.InverseLerp(0.05f, 0.35f, speed) * Mathf.Lerp(slowStride, 1f, share) : 0f;
+            legsWeight = Mathf.MoveTowards(legsWeight, want, Time.deltaTime * 8f);
+            anim.SetLayerWeight(legsLayer, legsWeight);
+            // step rate follows the real speed
+            if (hasLegSpeed) anim.SetFloat(LegSpeedId, Mathf.Lerp(slowStepRate, 1.5f, share));
+        }
     }
 }

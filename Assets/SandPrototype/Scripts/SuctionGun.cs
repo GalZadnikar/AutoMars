@@ -31,7 +31,16 @@ public class SuctionGun : MonoBehaviour
     [Tooltip("Walking speed while sucking (0.6 = 60% of normal). Eases in and out with the suction.")]
     [Range(0.1f, 1f)] public float suckMoveSpeed = 0.6f;
 
-    [Header("Walking into sand")]
+    [Header("Sand above the gun's level")]
+    [Tooltip("Seconds between two sputters while the gun points at sand it is too weak for (chips bounce off, the gun kicks, the 'LVL n NEEDED' tag pops)")]
+    public float jamInterval = 0.5f;
+    [Tooltip("Camera kick per sputter")]
+    public float jamShake = 0.06f;
+    [Tooltip("Joystick released: it goes quiet after this many sputters, until the player moves again (0 = never)")]
+    public int jamTries = 3;
+
+    
+[Header("Walking into sand")]
     [Tooltip("Reach of the short, wide suction right in front of the feet (m). It clears the path as wide as the player.")]
     public float mouthRange = 1.6f;
     [Range(20f, 120f)] public float mouthHalfAngle = 75f;
@@ -79,6 +88,9 @@ public class SuctionGun : MonoBehaviour
     float payout;
     public bool IsFull => !unlimitedCapacity && Stored >= capacity - 0.001f;
     public bool Sucking { get; private set; }
+    /// True while the gun points at sand above its level and gets nothing.
+    public bool Jammed { get; private set; }
+
     public bool Unloading { get; private set; }
     /// True while auto-aim is turning / holding the player towards sand.
     public bool AutoAiming { get; private set; }
@@ -157,6 +169,9 @@ public class SuctionGun : MonoBehaviour
 
         // suck: the long cone, plus a short wide 'mouth' at the feet that keeps the path as wide as the player
         Sucking = false;
+        Jammed = false;
+        SandField jam = null;
+        Vector3 jamAt = Vector3.zero;
         if (!Holstered && !IsFull && !Unloading && !PlayerHealth.KnockedOut)
         {
             float vol = 0f, mats = 0f;
@@ -166,11 +181,13 @@ public class SuctionGun : MonoBehaviour
             {
                 var f = SandField.All[i];
                 vol += f.Suck(from, fwd, range, halfAngle, suckRate, dt, out float m, power);
+                if (f.LastBlocked > 0 && jam == null) { jam = f; jamAt = f.LastBlockedPos; }
                 mats += m;
                 CrustFX(f);
                 if (mouthPower > 0f && mouthRange > 0f)
                 {
                     vol += f.Suck(mouth, fwd, mouthRange + MouthBack, mouthHalfAngle, suckRate * mouthPower, dt, out m, power);
+                    if (f.LastBlocked > 0 && jam == null) { jam = f; jamAt = f.LastBlockedPos; }
                     mats += m;
                     CrustFX(f);
                 }
@@ -182,6 +199,13 @@ public class SuctionGun : MonoBehaviour
                 float add = unlimitedCapacity ? units : Mathf.Min(units, capacity - Stored);
                 Stored += add;
                 StoredMaterials += mats;   // full value, also for the auto-cleared rest of a field
+                jams = 0;
+            }
+            else if (jam != null)
+            {
+                // only sand above the gun's level in the cone: nothing comes off
+                Jammed = true;
+                JamFX(jam, jamAt);
             }
         }
 
@@ -209,6 +233,28 @@ public class SuctionGun : MonoBehaviour
         Vector3 to = nozzle.position - f.LastCrustPos;
         CombatFX.CrustBreak(f.LastCrustPos, to.normalized + Vector3.up * 0.3f, Color.Lerp(f.ParticleColor, CrackCol, 0.45f));
     }
+
+
+    float nextJam, jamKick;
+    int jams;
+
+    /// Sand above the gun's level: every `jamInterval` chips bounce back off the crust, the gun kicks and the field's
+    /// 'LVL n NEEDED' tag pops up over the spot. Standing still it goes quiet after a few sputters.
+    void JamFX(SandField f, Vector3 at)
+    {
+        bool steering = pc != null && pc.RawInput.magnitude > pc.deadZone;
+        if (steering) jams = 0;
+        if (Time.time < nextJam) return;
+        if (!steering && jamTries > 0 && jams >= jamTries) return;
+        nextJam = Time.time + jamInterval;
+        jams++;
+        jamKick = 1f;
+        Vector3 back = nozzle != null ? nozzle.position - at : Vector3.up;
+        CombatFX.MeleeHit(at, back.normalized + Vector3.up * 0.6f, Color.Lerp(f.ParticleColor, CrackCol, 0.45f), 0.7f);
+        LevelNeededPopup.Show(f, at + Vector3.up * 2.2f, null, f.hardness);
+        CameraShake.Kick(jamShake);
+    }
+
 
     const float MouthBack = 0.35f;   // the mouth cone starts a little behind the player, so it also covers beside the feet
     float moveMul = 1f, aimYawVel;
@@ -340,7 +386,9 @@ public class SuctionGun : MonoBehaviour
     void UpdateFX(float dt, Vector3 pos, Vector3 fwd)
     {
         // gun rattles while it works
-        gun.localPosition = gunLocalPos + (blend > 0f ? Random.insideUnitSphere * 0.02f * blend : Vector3.zero);
+        gun.localPosition = gunLocalPos + (blend > 0f ? Random.insideUnitSphere * 0.02f * blend : Vector3.zero)
+                            + (jamKick > 0f ? Vector3.back * 0.14f * jamKick + Random.insideUnitSphere * 0.03f * jamKick : Vector3.zero);   // kicked back by a sputter
+        jamKick = Mathf.MoveTowards(jamKick, 0f, dt * 5f);
 
         // swirl at the nozzle
         swirlAngle -= dt * 900f;

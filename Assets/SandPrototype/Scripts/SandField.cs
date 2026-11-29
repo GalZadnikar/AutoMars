@@ -37,10 +37,9 @@ public class SandField : MonoBehaviour
     public int materialsTotal = 60;
 
     [Header("Tough sand (crust)")]
-    [Tooltip("0 = normal sand. Higher = baked sand with a cracked crust: a tool needs at least this power level to clear it properly")]
+    [Tooltip("Sand level. 0 = normal sand. Higher = baked sand with a cracked crust: the tool needs at least this level (shovel level / gun level). A weaker tool takes nothing: it bounces off and a 'LVL n NEEDED' tag pops up")]
     public int hardness = 0;
-    [Tooltip("How fast a too-weak tool still eats it (0.06 = 6% of normal: it visibly works, but it is hopeless)")]
-    [Range(0f, 1f)] public float underpoweredRate = 0.06f;
+    // (a too-weak tool takes nothing at all: see Suck and LastBlocked)
     [Tooltip("How fast a strong-enough tool gets through the crust itself (the top layer), before the soft sand under it goes at full speed")]
     [Range(0.05f, 1f)] public float crustRate = 0.45f;
     [Tooltip("How much the crusted top stands above the soft sand around it (m)")]
@@ -51,6 +50,10 @@ public class SandField : MonoBehaviour
     /// How many points lost their crust in the last Suck call, and where one of them was (for the chip effect).
     public int LastCrustBreaks { get; private set; }
     public Vector3 LastCrustPos { get; private set; }
+    /// How many points in the last Suck call refused a too-weak tool, and where the nearest of them was (for the bounce effect and the level tag).
+    public int LastBlocked { get; private set; }
+    public Vector3 LastBlockedPos { get; private set; }
+
     public bool Locked => hardness > ToolPower;
     const float CrustLevel = 0.85f;   // sand amount above this still has its crust
 
@@ -270,7 +273,7 @@ void MarkHiddenSand()
             if (shownPct >= 0 && !instant) labelPunch = 1f;
             shownPct = pct;
             shownLocked = locked;
-            label.text = locked ? pct + "%\n<size=55%><color=#FF4A2E>NEEDS GUN LV " + hardness + "</color></size>" : pct + "%";
+            label.text = locked ? pct + "%\n<size=55%><color=#FF4A2E>LVL " + hardness + " NEEDED</color></size>" : pct + "%";
         }
         bool show = !(cleared && Application.isPlaying && Time.time > clearedTime + 1.5f);
         if (label.gameObject.activeSelf != show) label.gameObject.SetActive(show);
@@ -501,6 +504,8 @@ void MarkHiddenSand()
     {
         materials = 0f;
         LastCrustBreaks = 0;
+        LastBlocked = 0;
+        float blockedD = float.MaxValue;
         if (amount == null || cleared || rate <= 0f || dt <= 0f) return 0f;
         bool weak = power < hardness;
         Vector2 o = Origin;
@@ -536,7 +541,16 @@ void MarkHiddenSand()
                 float before = amount[i];
                 if (hardness > 0)
                 {
-                    if (weak) k *= underpoweredRate;                 // too weak a tool: it only scratches
+                    if (weak)
+                    {
+                        // too weak a tool: nothing comes off (the tool bounces; whoever called shows that)
+                        if (k > 0.02f)
+                        {
+                            LastBlocked++;
+                            if (d < blockedD) { blockedD = d; LastBlockedPos = ToWorld(o.x + x * sx, heights[i], o.y + z * sz); }
+                        }
+                        continue;
+                    }
                     else if (before > CrustLevel) k *= crustRate;    // the crust first, then the soft sand under it
                 }
                 float take = Mathf.Min(amount[i], rate * dt * k);
@@ -562,6 +576,8 @@ void MarkHiddenSand()
     /// weighted by distance like Suck. Nothing is removed. Values are roughly square metres of full sand.
     public void AddToAimBins(Vector3 from, float range, float[] bins)
     {
+        if (Locked) return;   // sand above the tool's level: the gun's auto-aim doesn't turn the player to it
+
         if (amount == null || hidden == null || cleared || bins == null || bins.Length == 0 || DistanceTo(from) > range) return;
         Vector2 o = Origin;
         Vector3 lf = ToLocal(from);
