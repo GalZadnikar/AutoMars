@@ -70,7 +70,7 @@ public class OutpostPanel : MonoBehaviour
     {
         if (panel == null) return;
         OutpostSite site = null;
-        if (player != null && !UIState.ModalOpen && !UIState.BuildMode && !PlayerHealth.KnockedOut)
+        if (player != null && !UIState.ModalOpen && !UIState.BuildMode && !UIState.Cinematic && !PlayerHealth.KnockedOut)
             site = OutpostSite.InZoneOf(player.position);
 
         if (site != shown)

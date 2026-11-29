@@ -849,7 +849,7 @@ public class DebugMenu : MonoBehaviour
         infoT = 0.4f;
         RefreshLive();   // levels bought at an outpost, toggles changed elsewhere
 
-        string step = TutorialFlow.Running ? "Tutorial: " + TutorialFlow.Current : "Tutorial: done";
+        string step = TutorialFlow.Running ? "Tutorial: " + TutorialFlow.Current : KeeperRescue.Active != null ? "Rescue: " + KeeperRescue.Status : "Tutorial: done";
         var ph = PlayerHealth.Instance;
         string hp = ph != null ? "HP " + Mathf.CeilToInt(ph.Health.Current) + "/" + Mathf.RoundToInt(ph.Health.maxHP) + (PlayerHealth.GodMode ? " GOD" : "") : "";
         var air = AirSupply.Instance;

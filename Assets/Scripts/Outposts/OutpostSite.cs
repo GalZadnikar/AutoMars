@@ -96,6 +96,16 @@ public class OutpostSite : MonoBehaviour
     public float RepairProgress => state == OutpostState.Repairing ? Mathf.Clamp01(t / Mathf.Max(0.1f, repairTime)) : state == OutpostState.Built ? 1f : 0f;
     public bool PlayerInside { get; private set; }
 
+    /// The keeper is not behind the counter (KeeperRescue: he has to be rescued first). While away, the finished
+    /// outpost stands empty: no keeper, no upgrade popup, no upgrade marker.
+    public bool KeeperAway { get; private set; }
+
+    public void SetKeeperAway(bool away)
+    {
+        KeeperAway = away;
+        if (keeper != null && keeper.gameObject.activeSelf == away) keeper.gameObject.SetActive(!away);
+    }
+
     static readonly Color Afford = new Color(0.45f, 0.95f, 0.4f), Cant = new Color(0.62f, 0.6f, 0.66f);
     static readonly Color MarkIdle = new Color(1f, 1f, 1f, 0.75f), MarkActive = new Color(0.45f, 1f, 0.4f, 1f);
 
@@ -144,7 +154,8 @@ public class OutpostSite : MonoBehaviour
     {
         var s = Find(tool == ToolKind.Shovel ? OutpostKind.Shovel : OutpostKind.Pickaxe);
         if (s == null) return "Upgrade at the base";
-        return s.state == OutpostState.Built ? "Upgrade at the " + s.displayName : "Find and repair the " + s.displayName;
+        if (s.state != OutpostState.Built) return "Find and repair the " + s.displayName;
+        return s.KeeperAway ? "Rescue the keeper of the " + s.displayName : "Upgrade at the " + s.displayName;
     }
 
     /// The nearest outpost whose zone the point is in (a ruin to repair or a finished one), or null.
@@ -169,9 +180,18 @@ public class OutpostSite : MonoBehaviour
 
     public bool InZone(Vector3 worldPos)
     {
-        if (state != OutpostState.Ruin && (state != OutpostState.Built || !Offers)) return false;
+        if (state != OutpostState.Ruin && (state != OutpostState.Built || !Offers || KeeperAway)) return false;
         float m = state == OutpostState.Built ? builtMargin : ruinMargin;
         Vector3 l = ToLocal(worldPos);
+        return Mathf.Abs(l.x) <= padSize.x * 0.5f + m && Mathf.Abs(l.z) <= padSize.y * 0.5f + m;
+    }
+
+    /// Inside the customer zone of the finished outpost (whether or not anyone is behind the counter).
+    public bool InBuiltZone(Vector3 worldPos, float extra = 0f)
+    {
+        if (state != OutpostState.Built) return false;
+        Vector3 l = ToLocal(worldPos);
+        float m = builtMargin + extra;
         return Mathf.Abs(l.x) <= padSize.x * 0.5f + m && Mathf.Abs(l.z) <= padSize.y * 0.5f + m;
     }
 
@@ -216,6 +236,7 @@ public class OutpostSite : MonoBehaviour
         if (ruin != null) ruin.SetActive(state == OutpostState.Buried || state == OutpostState.Ruin || state == OutpostState.Repairing);
         if (building != null) building.SetActive(state == OutpostState.Built);
         if (zoneMarks != null) zoneMarks.SetActive(state == OutpostState.Built);
+        if (keeper != null && KeeperAway && keeper.gameObject.activeSelf) keeper.gameObject.SetActive(false);
     }
 
     void Update()
@@ -378,7 +399,7 @@ public class OutpostSite : MonoBehaviour
         Vector3 c = transform.position + Vector3.up * 0.7f;
         OutpostFX.Puff(c, 2.3f, OutpostFX.Dust, 22);
         OutpostFX.Confetti(c + Vector3.up * 1.2f, 1.6f);
-        if (keeper != null) keeper.Cheer();
+        if (keeper != null && !KeeperAway) keeper.Cheer();
         GameToast.Show(displayName + " REPAIRED", color);
         Repaired?.Invoke(this);
     }
@@ -605,7 +626,7 @@ public class OutpostSite : MonoBehaviour
     {
         if (badge == null) return;
         bool afford = state == OutpostState.Ruin ? CanAffordRepair : state == OutpostState.Built && Offers && OutpostOffer.CanAfford(kind);
-        bool show = state == OutpostState.Ruin || (state == OutpostState.Built && afford);
+        bool show = state == OutpostState.Ruin || (state == OutpostState.Built && afford && !KeeperAway);
         if (badge.gameObject.activeSelf != show)
         {
             badge.gameObject.SetActive(show);

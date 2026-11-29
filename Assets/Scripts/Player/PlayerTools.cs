@@ -135,7 +135,8 @@ public class PlayerTools : MonoBehaviour
             else if (sinceSwitch >= minSwitchTime)
             {
                 if (EnemyNear()) Set(PlayerTool.Weapon);
-                else if (hasPickaxe && TargetNear()) Set(PlayerTool.Pickaxe);
+                // while the shovel is biting into sand a rock only takes over once it is really in reach (no flicker at the edge)
+                else if (hasPickaxe && TargetNear(ShovelDigging ? 0f : pickaxeNear)) Set(PlayerTool.Pickaxe);
                 else if (hasSandTool && SandNear()) Set(sandTool);
             }
         }
@@ -152,7 +153,12 @@ public class PlayerTools : MonoBehaviour
         return HasWeapon && Targeting.FindNearest(Team.Enemy, transform.position, weapon.Range + weaponNear) != null;
     }
 
-    bool TargetNear()
+    bool ShovelDigging => tool == PlayerTool.Shovel && shovel != null && shovel.Digging;
+
+    /// A melee target within reach + `near`. One still behind sand from here doesn't count (buried, or the sand between
+    /// him and it not dug yet): it can't be hit, and a buried rock used to pull the pickaxe out over the sand around it.
+    /// (The sand right under a rock can never be dug - SandField marks it hidden - so the near side is what is tested.)
+    bool TargetNear(float near)
     {
         if (melee == null) return false;
         var all = MeleeTarget.All;
@@ -161,7 +167,9 @@ public class PlayerTools : MonoBehaviour
             var t = all[i];
             if (t == null || !t.Alive) continue;
             Vector3 d = t.transform.position - transform.position; d.y = 0f;
-            if (d.magnitude - t.radius <= melee.range + pickaxeNear) return true;
+            if (d.magnitude - t.radius > melee.range + near) continue;
+            if (d.sqrMagnitude > 0.0001f && SandField.BlockedAt(t.transform.position - d.normalized * (t.radius + 0.35f))) continue;
+            return true;
         }
         return false;
     }

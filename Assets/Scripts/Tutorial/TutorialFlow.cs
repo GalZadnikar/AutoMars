@@ -224,7 +224,7 @@ public class TutorialFlow : MonoBehaviour
     public static void SkipStep()
     {
         var t = Instance;
-        if (t == null || !Running) return;
+        if (t == null || !Running) { KeeperRescue.SkipStep(); return; }   // after the tutorial: the keeper rescues
         t.skipStep = true;
         InfoPopup.CloseNow();
         switch (Current)

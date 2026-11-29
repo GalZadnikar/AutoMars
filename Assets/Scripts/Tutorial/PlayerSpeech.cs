@@ -46,7 +46,17 @@ public class PlayerSpeech : MonoBehaviour
         if (Instance != null) Instance.Close();
     }
 
-    void Awake() { Instance = this; }
+    /// The same bubble over someone else (a keeper): add the component to him, copy bubblePrefab, call this.
+    /// Only the one on the player is `Instance` (what the static Say talks to).
+    public void SayHere(string message, float hold = 2.5f, bool alert = false)
+    {
+        if (isActiveAndEnabled) Speak(message, hold, alert);
+    }
+
+    void Awake()
+    {
+        if (Instance == null || GetComponent<JoystickPlayerController>() != null) Instance = this;
+    }
 
     void OnDestroy()
     {
