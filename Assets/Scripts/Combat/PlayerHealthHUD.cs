@@ -133,7 +133,8 @@ public class PlayerHealthHUD : MonoBehaviour
             ph.Health.OnDamaged += OnHit;
             root.gameObject.SetActive(true);
         }
-        if (root.gameObject.activeSelf == BarHidden) root.gameObject.SetActive(!BarHidden);
+        bool hideBar = BarHidden || VitalsPanel.Present;   // the UI kit HUD shows HP under the minimap
+        if (root.gameObject.activeSelf == hideBar) root.gameObject.SetActive(!hideBar);
         var h = ph.Health;
         float v = h.Fraction;
         float dt = Time.unscaledDeltaTime;

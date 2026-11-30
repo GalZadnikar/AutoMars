@@ -27,6 +27,11 @@ public class TutorialHand : MonoBehaviour
     public string label = "DRAG TO MOVE";
     public TMP_FontAsset font;
     public Material fontMaterial;
+    [Tooltip("Size of the DRAG TO MOVE label (canvas units)")]
+    public float labelSize = 46f;
+    [Tooltip("Where the finger touches. Empty = a soft white dot")]
+    public Sprite touchSprite;
+    public float touchSize = 120f;
     [Tooltip("Hides itself once the player has moved for this long (s)")]
     public float movedTime = 0.7f;
 
@@ -80,10 +85,14 @@ public class TutorialHand : MonoBehaviour
         ring.transform.SetParent(transform, false);
         ringRt = (RectTransform)ring.transform;
         ringRt.anchorMin = ringRt.anchorMax = new Vector2(0.5f, 0f);
-        ringRt.sizeDelta = new Vector2(120f, 120f);
+        ringRt.sizeDelta = new Vector2(touchSize, touchSize);
         ringImg = ring.AddComponent<Image>();
-        var dot = Resources.Load<Texture2D>("FX/SoftDot");
-        if (dot != null) ringImg.sprite = Sprite.Create(dot, new Rect(0, 0, dot.width, dot.height), new Vector2(0.5f, 0.5f));
+        if (touchSprite != null) { ringImg.sprite = touchSprite; ringImg.preserveAspect = true; }
+        else
+        {
+            var dot = Resources.Load<Texture2D>("FX/SoftDot");
+            if (dot != null) ringImg.sprite = Sprite.Create(dot, new Rect(0, 0, dot.width, dot.height), new Vector2(0.5f, 0.5f));
+        }
         ringImg.color = new Color(1f, 1f, 1f, 0.55f);
         ringImg.raycastTarget = false;
 
@@ -110,8 +119,10 @@ public class TutorialHand : MonoBehaviour
         text = l.AddComponent<TextMeshProUGUI>();
         if (font != null) text.font = font;
         if (fontMaterial != null) text.fontSharedMaterial = fontMaterial;
-        text.fontSize = 46f;
-        text.fontStyle = FontStyles.Bold;
+        if (fontMaterial != null && fontMaterial.HasProperty("_OutlineWidth") && fontMaterial.GetFloat("_OutlineWidth") > 0f)
+            text.gameObject.AddComponent<KitTextFace>();   // letters over all the outlines
+        text.fontSize = labelSize;
+        text.fontStyle = font != null && font.name.StartsWith("Lilita") ? FontStyles.Normal : FontStyles.Bold;
         text.alignment = TextAlignmentOptions.Center;
         text.raycastTarget = false;
         text.text = label;

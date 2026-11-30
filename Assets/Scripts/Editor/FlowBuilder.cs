@@ -22,9 +22,9 @@ public static class FlowBuilder
     const string GamePath = "Assets/Scenes/GamePlay_Flow.unity";
     const string CSF = "Assets/CartoonSpaceForce/";
     const string ETFX = "Assets/Epic Toon FX/Prefabs/";
-    const string FontPath = "Assets/Layer Lab/GUI Pro-FantasyRPG/ResourcesData/Fonts/Alata-Regular SDF.asset";
+    const string FontPath = "Assets/UI/Packs/GUI Pro-FantasyRPG/ResourcesData/Fonts/Alata-Regular SDF.asset";
     const string FontMatPath = "Assets/UI/Mobile/HUD Text Outline.mat";
-    const string CrystalIconPath = "Assets/Layer Lab/GUI Pro-FantasyRPG/ResourcesData/Sprites/Component/Icon_ItemIcons/Shadow/256/icon_gem_2_purple.png";
+    const string CrystalIconPath = "Assets/UI/Packs/GUI Pro-FantasyRPG/ResourcesData/Sprites/Component/Icon_ItemIcons/Shadow/256/icon_gem_2_purple.png";
 
     static T Load<T>(string path) where T : Object
     {

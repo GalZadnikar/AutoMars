@@ -4,44 +4,52 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-/// The current goal, at the top of the screen between the minimap and the counters:
-/// an icon, a short title and (optional) a progress bar with a number.
+/// The current goal, centred at the top of the screen (UI kit V5):
+///                 STEP 4 OF 10
+///   ┌──────────────────────────────────┐ (coin) +5
+///   │ [icon]      RUN TO THE BASE      │
+///   │        [=======  18 m  ------]   │
+///   └──────────────────────────────────┘
+/// The step (or GOAL) sits over a navy card with a steel-blue rim; the icon on the left, the outlined title,
+/// a thick bar with the value inside it, the coin reward on the top-right corner.
 ///
 ///   GoalBanner.Show("CLEAR THE SAND PILE", icon, () => field.Progress);
-///   yield return GoalBanner.Complete(5);   // tick, bar turns green, 5 coins fly to the counter, the banner slides out
+///   yield return GoalBanner.Complete(5);   // tick, bar turns green, 5 coins fly to the counter, the card slides out
 ///
-/// The tutorial uses it for every step; tasks later can use the same two calls.
-/// It sits on a scene object (MobileUI/SafeArea/GoalBanner): that object's rect is the place and size of the banner,
-/// the fields below are its look. The children are built at start.
+/// The label and the reward come from LabelFor / RewardFor (the tutorial sets them: "STEP 4 OF 10", +5);
+/// without them the label says GOAL and there is no reward.
+/// It sits on a scene object (MobileUI/SafeArea/GoalBanner): that object's top edge and width are the card's place
+/// and width (the label goes over it); its height follows the content. The children are built at start.
 public class GoalBanner : MonoBehaviour
 {
     public static GoalBanner Instance { get; private set; }
     /// A goal is on screen right now.
     public static bool Visible => Instance != null && Instance.shown;
 
+    /// The small label over the card ("STEP 4 OF 10"). Null or none = "GOAL".
+    public static Func<string> LabelFor;
+    /// Coins shown on the card's corner (what finishing pays). 0 or none = not shown.
+    public static Func<int> RewardFor;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { Instance = null; }
+    static void ResetStatics() { Instance = null; LabelFor = null; RewardFor = null; }
 
     [Header("Look")]
-    public Sprite panelSprite;
-    public Color panelColor = new Color(0.16f, 0.13f, 0.24f, 0.92f);
-    [Tooltip("Panel colour once the goal is done")]
-    public Color doneColor = new Color(0.13f, 0.3f, 0.2f, 0.95f);
     [Tooltip("Shown when a goal has no icon of its own")]
     public Sprite defaultIcon;
     [Tooltip("Pops over the icon when the goal is done")]
     public Sprite checkSprite;
     public Color checkColor = new Color(0.5f, 1f, 0.45f);
-    [Tooltip("Optional rounded sprite for the progress bar (sliced). Empty = plain rectangles")]
+    [Tooltip("Card colour once the goal is done")]
+    public Color doneColor = new Color(0.07f, 0.24f, 0.15f, 0.96f);
+    public string defaultLabel = "GOAL";
+
+    [Header("Older look fields (used when the UI kit theme is missing)")]
+    public Sprite panelSprite;
+    public Color panelColor = new Color(0.16f, 0.13f, 0.24f, 0.92f);
     public Sprite barSprite;
-    public Color barBack = new Color(0f, 0f, 0f, 0.55f);
-    public Color barFill = new Color(1f, 0.78f, 0.25f);
-    public Color barDone = new Color(0.45f, 0.9f, 0.4f);
     public TMP_FontAsset font;
     public Material fontMaterial;
-    public float titleSize = 34f;
-    public float valueSize = 24f;
-    public float barHeight = 34f;
 
     [Header("Timing")]
     public float slideTime = 0.35f;
@@ -56,16 +64,25 @@ public class GoalBanner : MonoBehaviour
         public Func<string> text;
     }
 
-    RectTransform root, fillRt, barRt, titleRt, checkRt;
+    // layout in design px (x UIKit.K); the card's border box, its 3 px rim inside it
+    const float Rim = 3f, CardH = 58f, CardHNoBar = 46f;
+    const float IconX = 7f, IconSize = 40f, TitleL = 51f, TitleR = 9f, TitleH = 18f;
+    const float BarL = 57f, BarR = 13f, BarB = 10f, BarH = 14f;
+    static readonly Color FillColor = new Color(14 / 255f, 26 / 255f, 50 / 255f, 0.94f);
+
+    RectTransform root, fillRt, barRt, titleRt, checkRt, iconRt, rewardRt, coinRt;
     CanvasGroup group;
-    Image panel, iconImg, check, fill;
-    TMP_Text title, value;
+    Image card, iconImg, check, fill;
+    TMP_Text title, value, label, rewardText;
+    Sprite barSpriteBlue, barSpriteGreen;
     Vector2 restPos;
     bool shown, completing, hasPending;
     Data current, pending;
     float shownProgress = -1f, punch;
     string shownText;
     Coroutine routine;
+
+    static float K => UIKit.K;
 
     // ------------------------------------------------------------------ API
 
@@ -113,106 +130,123 @@ public class GoalBanner : MonoBehaviour
 
     void Build()
     {
+        var th = UIKit.Theme;
         root = (RectTransform)transform;
+        // the card hangs from its top edge and grows downwards
+        if (!Mathf.Approximately(root.pivot.y, 1f))
+        {
+            var top = root.TransformPoint(new Vector3(root.rect.center.x, root.rect.yMax, 0f));
+            root.pivot = new Vector2(root.pivot.x, 1f);
+            root.position = top;
+        }
         restPos = root.anchoredPosition;
+
         group = GetComponent<CanvasGroup>();
         if (group == null) group = gameObject.AddComponent<CanvasGroup>();
         group.blocksRaycasts = false;
         group.interactable = false;
+        var oldImg = GetComponent<Image>();
+        if (oldImg != null) oldImg.enabled = false;
 
-        panel = GetComponent<Image>();
-        if (panel == null) panel = gameObject.AddComponent<Image>();
-        panel.sprite = panelSprite;
-        panel.type = panelSprite != null ? Image.Type.Sliced : Image.Type.Simple;
-        panel.color = panelColor;
-        panel.raycastTarget = false;
+        // drop shadow, fill (tinted, turns green when done), rim (dark outline + steel blue)
+        var shadow = UIKit.Img("Shadow", root, th != null ? th.round9 : panelSprite, UIKit.Css(new Color(0f, 0f, 0f, 0.3f)));
+        UIKit.Stretch(shadow.rectTransform, -2f * K, -6f * K, -2f * K, 2f * K);
+        card = UIKit.Img("Fill", root, th != null ? th.rbar : panelSprite, th != null ? UIKit.Css(FillColor) : panelColor);
+        UIKit.Stretch(card.rectTransform, Rim * K * 0.5f);
+        if (th != null && th.goalRim != null)
+        {
+            var rim = UIKit.Img("Rim", root, th.goalRim, Color.white);
+            UIKit.Stretch(rim.rectTransform, -2f * K);
+        }
 
-        float h = Mathf.Max(60f, root.rect.height);
-        float iconSize = h - 36f, left = 18f + iconSize + 14f;
+        // the step / GOAL over the card
+        label = UIKit.Txt("Label", root, defaultLabel, 11.5f, Color.white, TextAlignmentOptions.Bottom, UIKit.Style.Shadow);
+        label.characterSpacing = 5f;
+        var lr = label.rectTransform;
+        lr.anchorMin = new Vector2(0f, 1f);
+        lr.anchorMax = new Vector2(1f, 1f);
+        lr.pivot = new Vector2(0.5f, 0f);
+        lr.offsetMin = new Vector2(-60f * K, 4f * K);
+        lr.offsetMax = new Vector2(60f * K, (4f + 14f) * K);
 
-        var iconRt = Rect("Icon", root);
+        iconRt = UIKit.Rect("Icon", root);
         iconRt.anchorMin = iconRt.anchorMax = new Vector2(0f, 0.5f);
         iconRt.pivot = new Vector2(0f, 0.5f);
-        iconRt.anchoredPosition = new Vector2(18f, 0f);
-        iconRt.sizeDelta = new Vector2(iconSize, iconSize);
+        iconRt.anchoredPosition = new Vector2(IconX * K, 0f);
+        iconRt.sizeDelta = Vector2.one * IconSize * K;
         iconImg = iconRt.gameObject.AddComponent<Image>();
         iconImg.preserveAspect = true;
         iconImg.raycastTarget = false;
 
-        checkRt = Rect("Check", iconRt);
-        checkRt.anchorMin = Vector2.zero; checkRt.anchorMax = Vector2.one;
-        checkRt.offsetMin = checkRt.offsetMax = Vector2.zero;
+        checkRt = UIKit.Rect("Check", iconRt);
+        UIKit.Stretch(checkRt, -6f);
         check = checkRt.gameObject.AddComponent<Image>();
         check.sprite = checkSprite;
         check.color = checkColor;
         check.preserveAspect = true;
         check.raycastTarget = false;
+        UIKit.AddOutline(check.gameObject, 1.5f, UIKit.Ink);
         check.gameObject.SetActive(false);
 
-        titleRt = Rect("Title", root);
-        titleRt.anchorMin = Vector2.zero; titleRt.anchorMax = Vector2.one;
-        title = Text(titleRt, titleSize);
+        titleRt = UIKit.Rect("Title", root);
+        title = titleRt.gameObject.AddComponent<TextMeshProUGUI>();
+        UIKit.Apply(title, UIKit.Style.Outline, 13f);
+        // the thinner (big-text) outline: 1.5 px on 13 px letters; the small-text one closes up the letters here
+        if (th != null && th.lilitaOutlineBig != null) title.fontSharedMaterial = th.lilitaOutlineBig;
+        if (th == null && font != null) title.font = font;
+        title.color = Color.white;
+        title.alignment = TextAlignmentOptions.Center;
+        title.textWrappingMode = TextWrappingModes.NoWrap;
         title.enableAutoSizing = true;
-        title.fontSizeMin = 18f;
-        title.fontSizeMax = titleSize;
-        title.textWrappingMode = TextWrappingModes.Normal;
+        title.fontSizeMax = 13f * K;
+        title.fontSizeMin = 9f * K;
+        title.raycastTarget = false;
 
-        barRt = Rect("Bar", root);
-        barRt.anchorMin = new Vector2(0f, 0f); barRt.anchorMax = new Vector2(1f, 0f);
+        // thick bar with the value inside it
+        barRt = UIKit.Rect("Bar", root);
+        barRt.anchorMin = new Vector2(0f, 0f);
+        barRt.anchorMax = new Vector2(1f, 0f);
         barRt.pivot = new Vector2(0.5f, 0f);
-        barRt.offsetMin = new Vector2(left, 14f);
-        barRt.offsetMax = new Vector2(-16f, 14f + barHeight);
-        var back = barRt.gameObject.AddComponent<Image>();
-        Style(back, barBack);
-
-        fillRt = Rect("Fill", barRt);
-        fillRt.anchorMin = Vector2.zero; fillRt.anchorMax = new Vector2(0f, 1f);
-        fillRt.offsetMin = new Vector2(3f, 3f); fillRt.offsetMax = new Vector2(-3f, -3f);
+        barRt.offsetMin = new Vector2(BarL * K, BarB * K);
+        barRt.offsetMax = new Vector2(-BarR * K, (BarB + BarH) * K);
+        var track = barRt.gameObject.AddComponent<Image>();
+        track.sprite = th != null ? th.round3 : barSprite;
+        track.type = track.sprite != null ? Image.Type.Sliced : Image.Type.Simple;
+        track.color = UIKit.Ink;
+        track.raycastTarget = false;
+        var inner = UIKit.Rect("Inner", barRt);
+        UIKit.Stretch(inner, 2f * K);
+        barSpriteBlue = th != null && th.barBlue != null ? th.barBlue : barSprite;
+        barSpriteGreen = th != null && th.barGreen != null ? th.barGreen : barSpriteBlue;
+        fillRt = UIKit.Rect("Fill", inner);
         fill = fillRt.gameObject.AddComponent<Image>();
-        Style(fill, barFill);
+        fill.sprite = barSpriteBlue;
+        fill.type = fill.sprite != null ? Image.Type.Sliced : Image.Type.Simple;
+        fill.color = th != null && th.barBlue != null ? Color.white : UIKit.BarBlue;
+        fill.raycastTarget = false;
+        UIKit.SetFill(fillRt, 0f);
+        value = UIKit.Txt("Value", barRt, "0%", 11f, Color.white, TextAlignmentOptions.Center, UIKit.Style.Outline);
+        if (th != null && th.lilitaOutlineBig != null) value.fontSharedMaterial = th.lilitaOutlineBig;
+        UIKit.Stretch(value.rectTransform, 0f, -2f * K, 0f, -2f * K);
 
-        var valueRt = Rect("Value", barRt);
-        valueRt.anchorMin = Vector2.zero; valueRt.anchorMax = Vector2.one;
-        valueRt.offsetMin = valueRt.offsetMax = Vector2.zero;
-        value = Text(valueRt, valueSize);
-
-        Layout(left, false);
-    }
-
-    void Style(Image img, Color c)
-    {
-        img.sprite = barSprite;
-        img.type = barSprite != null ? Image.Type.Sliced : Image.Type.Simple;
-        img.color = c;
-        img.raycastTarget = false;
-    }
-
-    void Layout(float left, bool bar)
-    {
-        barRt.gameObject.SetActive(bar);
-        titleRt.offsetMin = new Vector2(left, bar ? 14f + barHeight + 4f : 10f);
-        titleRt.offsetMax = new Vector2(-16f, -8f);
-    }
-
-    TMP_Text Text(RectTransform rt, float size)
-    {
-        var t = rt.gameObject.AddComponent<TextMeshProUGUI>();
-        if (font != null) t.font = font;
-        if (fontMaterial != null) t.fontSharedMaterial = fontMaterial;
-        t.fontSize = size;
-        t.fontStyle = FontStyles.Bold;
-        t.alignment = TextAlignmentOptions.Center;
-        t.color = Color.white;
-        t.raycastTarget = false;
-        return t;
-    }
-
-    static RectTransform Rect(string name, Transform parent)
-    {
-        var go = new GameObject(name, typeof(RectTransform));
-        go.layer = 5;
-        go.transform.SetParent(parent, false);
-        return (RectTransform)go.transform;
+        // coin reward on the top-right corner
+        rewardRt = UIKit.Rect("Reward", root);
+        rewardRt.anchorMin = rewardRt.anchorMax = new Vector2(1f, 1f);
+        rewardRt.pivot = new Vector2(1f, 1f);
+        rewardRt.anchoredPosition = new Vector2(9f * K, 11f * K);
+        rewardRt.sizeDelta = new Vector2(40f * K, 18f * K);
+        var rb = UIKit.Img("Bg", rewardRt, th != null ? th.round9 : panelSprite, UIKit.Navy);
+        UIKit.Stretch(rb.rectTransform);
+        if (th != null && th.ring9 != null)
+        {
+            var rl = UIKit.Img("Line", rewardRt, th.ring9, UIKit.Ink);
+            UIKit.Stretch(rl.rectTransform, -1.5f * K);
+        }
+        var coin = UIKit.Icon("Coin", rewardRt, th != null ? th.coin : null, 1f);
+        coinRt = coin.rectTransform;
+        UIKit.Place(coinRt, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(1f * K, 0f), Vector2.one * 18f * K);
+        rewardText = UIKit.Txt("Amount", rewardRt, "+5", 11f, Color.white, TextAlignmentOptions.MidlineLeft, UIKit.Style.Shadow);
+        UIKit.Stretch(rewardText.rectTransform, 20f * K, 0f, 0f, 0f);
     }
 
     // ------------------------------------------------------------------ showing
@@ -244,18 +278,39 @@ public class GoalBanner : MonoBehaviour
     void Apply(Data d)
     {
         current = d;
+        string lab = LabelFor != null ? LabelFor() : null;
+        label.text = string.IsNullOrEmpty(lab) ? defaultLabel : lab;
+        int reward = RewardFor != null ? RewardFor() : 0;
+        rewardRt.gameObject.SetActive(reward > 0);
+        if (reward > 0)
+        {
+            rewardText.text = "+" + reward;
+            float w = 20f * K + rewardText.GetPreferredValues("+" + reward).x + 6f * K;
+            rewardRt.sizeDelta = new Vector2(w, rewardRt.sizeDelta.y);
+        }
+
         title.text = d.title;
         iconImg.sprite = d.icon != null ? d.icon : defaultIcon;
         iconImg.enabled = iconImg.sprite != null;
         iconImg.color = Color.white;
         check.gameObject.SetActive(false);
-        panel.color = panelColor;
-        fill.color = barFill;
+        card.color = UIKit.Theme != null ? UIKit.Css(FillColor) : panelColor;
+        fill.sprite = barSpriteBlue;
         shownProgress = -1f;
         shownText = null;
-        float left = 18f + (root.rect.height - 36f) + 14f;
-        Layout(left, d.progress != null);
-        if (d.progress != null) SetProgress(Mathf.Clamp01(d.progress()), true);
+
+        bool bar = d.progress != null;
+        barRt.gameObject.SetActive(bar);
+        float h = (bar ? CardH : CardHNoBar) * K;
+        root.sizeDelta = new Vector2(root.sizeDelta.x, h);
+        // the title: over the bar, or in the middle of the card without one
+        float top = bar ? (Rim + 5f) * K : (h - TitleH * K) * 0.5f;
+        titleRt.anchorMin = new Vector2(0f, 1f);
+        titleRt.anchorMax = new Vector2(1f, 1f);
+        titleRt.pivot = new Vector2(0.5f, 1f);
+        titleRt.offsetMin = new Vector2(TitleL * K, -(top + TitleH * K));
+        titleRt.offsetMax = new Vector2(-TitleR * K, -top);
+        if (bar) SetProgress(Mathf.Clamp01(d.progress()), true);
     }
 
     IEnumerator Slide(bool on)
@@ -280,7 +335,8 @@ public class GoalBanner : MonoBehaviour
         {
             if (!instant && shownNow > shownProgress + 0.0005f && punch < 0.3f) punch = 0.3f;
             shownProgress = shownNow;
-            fillRt.anchorMax = new Vector2(Mathf.Clamp01(shownNow), 1f);
+            UIKit.SetFill(fillRt, shownNow);
+            fill.enabled = shownNow > 0.001f;
         }
         string s = current.text != null ? current.text() : Mathf.FloorToInt(p * 100f + 0.001f) + "%";
         if (s != shownText) { shownText = s; value.text = s; }
@@ -290,7 +346,7 @@ public class GoalBanner : MonoBehaviour
     {
         if (shown && !completing && current.progress != null) SetProgress(Mathf.Clamp01(current.progress()), false);
         if (punch > 0f) punch = Mathf.MoveTowards(punch, 0f, Time.unscaledDeltaTime * 4f);
-        float s = 1f + 0.08f * punch * punch;
+        float s = 1f + 0.06f * punch * punch;
         root.localScale = new Vector3(s, s, 1f);
     }
 
@@ -303,12 +359,13 @@ public class GoalBanner : MonoBehaviour
         if (current.progress != null)
         {
             shownProgress = 1f;
-            fillRt.anchorMax = Vector2.one;
-            fill.color = barDone;
+            UIKit.SetFill(fillRt, 1f);
+            fill.enabled = true;
+            fill.sprite = barSpriteGreen;
             value.text = "DONE";
             shownText = "DONE";
         }
-        panel.color = doneColor;
+        card.color = doneColor;
         punch = 1f;
         if (checkSprite != null)
         {

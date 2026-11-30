@@ -14,6 +14,8 @@ public class ToolSlotView : MonoBehaviour
     [Tooltip("Shown while the next level can be bought (at the base)")]
     public RectTransform upgradeArrow;
     public Button button;
+    [Tooltip("The level text; {0} = the level. The V4 tool cards use a small LVL and a big number")]
+    public string levelFormat = "LVL {0}";
 
     PlayerTools tools;
     int shownLevel = -1;
@@ -37,7 +39,7 @@ public class ToolSlotView : MonoBehaviour
         if (lv != shownLevel)
         {
             shownLevel = lv;
-            if (levelText != null) levelText.text = "LVL " + lv;
+            if (levelText != null) levelText.text = string.Format(string.IsNullOrEmpty(levelFormat) ? "LVL {0}" : levelFormat, lv);
             if (icon != null && tp.Icon(kind) != null) icon.sprite = tp.Icon(kind);
         }
 

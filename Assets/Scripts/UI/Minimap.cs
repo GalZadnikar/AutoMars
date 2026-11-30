@@ -27,6 +27,10 @@ public class Minimap : MonoBehaviour
     [Header("Look")]
     public float padding = 10f;
     public Color backgroundColor = new Color(0.13f, 0.09f, 0.08f, 0.9f);
+    [Tooltip("Multiplies the fog of war layer (alpha < 1 lets the frame and ground show through the unexplored part)")]
+    public Color fogTint = Color.white;
+    [Tooltip("Tint of the level's ground under the fog (the explored part shows it). Alpha 0 = none (the background shows).")]
+    public Color groundColor = new Color(0f, 0f, 0f, 0f);
     public Color borderColor = new Color(1f, 1f, 1f, 0.45f);
     public Color levelBorderColor = new Color(1f, 0.85f, 0.7f, 0.35f);
     public Color playerColor = Color.white;
@@ -62,6 +66,7 @@ public class Minimap : MonoBehaviour
 
     RectTransform viewport, content, playerIcon, levelBorder;
     RawImage fogOverlay;
+    Image ground;
     RectTransform rangeRing, rangeFill;
     // one ring + fill per base of the pipe network ([0] = rangeRing / rangeFill)
     readonly System.Collections.Generic.List<RectTransform> netRings = new System.Collections.Generic.List<RectTransform>();
@@ -158,10 +163,18 @@ public class Minimap : MonoBehaviour
 
         if (showFogOfWar)
         {
+            if (groundColor.a > 0f)
+            {
+                ground = NewRect("Ground", content).gameObject.AddComponent<Image>();
+                ground.color = groundColor;
+                ground.raycastTarget = false;
+                ground.enabled = false;
+            }
             var fogGo = new GameObject("FogOfWar", typeof(RectTransform));
             fogGo.transform.SetParent(content, false);
             fogOverlay = fogGo.AddComponent<RawImage>();
             fogOverlay.raycastTarget = false;
+            fogOverlay.color = fogTint;
             fogOverlay.enabled = false;
         }
 
@@ -341,6 +354,17 @@ public class Minimap : MonoBehaviour
                 var rt = fogOverlay.rectTransform;
                 rt.anchoredPosition = (fog.worldCenter - MapCenter) * Scale;
                 rt.sizeDelta = fog.worldSize * Scale;
+            }
+            if (ground != null)
+            {
+                bool g = on && AreaTexture == null;
+                if (ground.enabled != g) ground.enabled = g;
+                if (g)
+                {
+                    var gr = ground.rectTransform;
+                    gr.anchoredPosition = (fog.worldCenter - MapCenter) * Scale;
+                    gr.sizeDelta = fog.worldSize * Scale;
+                }
             }
         }
 

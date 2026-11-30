@@ -19,7 +19,8 @@ public static class OutpostBuilder
     const string Synty = "Assets/PolygonSciFiCity/Prefabs/";
     const string MatDir = "Assets/Materials/Outposts";
     const string MeshDir = "Assets/Models/Outposts";
-    const string Pack = "Assets/Layer Lab/GUI Pro-FantasyRPG/ResourcesData/";
+    // the few GUI Pro-FantasyRPG files the game uses (the rest of the pack was taken out of the project)
+    const string Pack = "Assets/UI/Packs/GUI Pro-FantasyRPG/ResourcesData/";
     const string Sprites = Pack + "Sprites/Component/";
     const string UiOut = "Assets/UI/Mobile";
 
@@ -920,6 +921,13 @@ public static class OutpostBuilder
         var canvasGo = GameObject.Find("UI Canvas");
         var safe = canvasGo != null ? canvasGo.transform.Find("MobileUI/SafeArea") : null;
         if (safe == null) { Debug.LogError("Outposts: no 'UI Canvas/MobileUI/SafeArea' in the scene (run Tools > AutoMars > Mobile UI > Build Mobile UI first)."); return; }
+        if (UIKitBuilder.HasTheme)
+        {
+            // the UI kit V4 panel (light glass at the bottom); the older look below is kept for scenes without the kit
+            UIKitBuilder.BuildOutpostPanel(safe);
+            EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
+            return;
+        }
         LoadFont();
         var old = safe.Find("OutpostPanel");
         if (old != null) Object.DestroyImmediate(old.gameObject);

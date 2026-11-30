@@ -97,3 +97,6 @@ Screenshots/
 
 # Crashlytics
 crashlytics_build_id.xml*
+
+# Unused asset packs taken out of the project (kept locally, not in git)
+/_RemovedAssets/

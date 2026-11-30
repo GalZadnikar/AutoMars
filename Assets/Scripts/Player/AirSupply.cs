@@ -64,6 +64,10 @@ public class AirSupply : MonoBehaviour
 
     [Header("Bar over the head")]
     public Vector2 barSize = new Vector2(150f, 18f);
+    [Tooltip("UI kit look: height of the bar over the feet (m), under the speech bubble")]
+    public float kitBarHeight = 2.15f;
+    /// The bar over the head is on screen (the speech bubble moves up over it).
+    public bool BarShown => barRoot != null && barRoot.gameObject.activeSelf && barAlpha > 0.05f;
     [Tooltip("Height above the player's feet (m)")]
     public float barHeight = 2.6f;
 
@@ -377,10 +381,49 @@ void BuildCircle()
         if (s != shownSeconds)
         {
             shownSeconds = s;
-            barText.text = s.ToString();
+            barText.text = kitBar ? s + " s" : s.ToString();
         }
-        barText.color = low01 > 0f ? lowColor : Color.white;
+        barText.color = low01 > 0f ? (kitBar ? UIKit.RedSoft : lowColor) : Color.white;
+        if (kitBar) barFillImg.color = low01 > 0f ? UIKit.Red : UIKit.AirBlue;
         barRoot.localScale = Vector3.one * (1f + 0.12f * low01 * pulse);
+    }
+
+    bool kitBar;
+
+    /// UI kit V4 look: a flat 7 px rounded bar (64 px wide in the design) with the seconds over it ("2 s").
+    void BuildKitBar(Transform canvasT, UIKitTheme th)
+    {
+        kitBar = true;
+        float K = UIKit.K;
+        // just over the head: the speech bubble goes above it (design: HUD · low air)
+        barHeight = Mathf.Min(barHeight, kitBarHeight);
+        barRoot = UIKit.Rect("Air Bar", canvasT);
+        var hpHud = canvasT.Find("PlayerHealthHUD");
+        barRoot.SetSiblingIndex(hpHud != null ? hpHud.GetSiblingIndex() + 1 : 0);   // above the world, below popups
+        barRoot.anchorMin = barRoot.anchorMax = Vector2.zero;
+        barRoot.pivot = new Vector2(0.5f, 0f);
+        barRoot.sizeDelta = new Vector2(64f * K, 7f * K);
+        barGroup = barRoot.gameObject.AddComponent<CanvasGroup>();
+        barGroup.blocksRaycasts = false;
+        barGroup.interactable = false;
+        var bg = barRoot.gameObject.AddComponent<Image>();
+        bg.sprite = th.pill;
+        bg.type = Image.Type.Sliced;
+        bg.color = UIKit.Css(new Color(0f, 0f, 0f, 0.45f));
+        bg.raycastTarget = false;
+        barFill = UIKit.Rect("Fill", barRoot);
+        UIKit.SetFill(barFill, 1f);
+        barFillImg = barFill.gameObject.AddComponent<Image>();
+        barFillImg.sprite = th.pill;
+        barFillImg.type = Image.Type.Sliced;
+        barFillImg.color = UIKit.AirBlue;
+        barFillImg.raycastTarget = false;
+        barText = UIKit.Txt("Seconds", barRoot, "", 12f, Color.white, TMPro.TextAlignmentOptions.Bottom, UIKit.Style.Shadow);
+        var t = barText.rectTransform;
+        t.anchorMin = t.anchorMax = new Vector2(0.5f, 1f);
+        t.pivot = new Vector2(0.5f, 0f);
+        t.anchoredPosition = new Vector2(0f, 2f * K);
+        t.sizeDelta = new Vector2(80f * K, 16f * K);
     }
 
     void BuildBar()
@@ -388,6 +431,8 @@ void BuildCircle()
         var canvasGo = GameObject.Find("UI Canvas");
         if (canvasGo == null) return;
         canvas = canvasGo.GetComponent<Canvas>();
+        var th = UIKitTheme.Get();
+        if (th != null && th.pill != null) { BuildKitBar(canvasGo.transform, th); return; }
         barRoot = Rect("Air Bar", canvasGo.transform);
         var hpHud = canvasGo.transform.Find("PlayerHealthHUD");
         barRoot.SetSiblingIndex(hpHud != null ? hpHud.GetSiblingIndex() + 1 : 0);   // above the world, below popups

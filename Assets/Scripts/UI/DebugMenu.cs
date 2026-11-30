@@ -32,6 +32,24 @@ public class DebugMenu : MonoBehaviour
     static readonly Color Danger = new Color32(170, 70, 55, 255);
     static readonly Color Dark = new Color32(34, 27, 19, 255);
 
+    static DebugMenu instance;
+    /// The HUD has its own way in (the settings gear, SettingsButton): the DEBUG button stays hidden.
+    public static bool HideOpenButton;
+    /// Where the DEBUG button sits: a spot in the HUD (DebugButtonSpot, placed by the UI kit builder).
+    /// Null = its own place under the minimap.
+    public static RectTransform OpenButtonSpot;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { instance = null; HideOpenButton = false; OpenButtonSpot = null; }
+
+    /// Opens / closes the panel. False when there is no debug menu (release build).
+    public static bool Toggle()
+    {
+        if (instance == null || instance.panel == null) return false;
+        instance.Show(!instance.panel.activeSelf);
+        return true;
+    }
+
     GameObject openButton, panel;
     TMP_Text info, speedLabel;
     readonly float[] speeds = { 1f, 2f, 4f, 8f };
@@ -40,9 +58,11 @@ public class DebugMenu : MonoBehaviour
 
     void Start()
     {
+        instance = this;
         BuildOpenButton();
         BuildPanel();
         panel.SetActive(false);
+        if (HideOpenButton) openButton.SetActive(false);
     }
 
     // ------------------------------------------------------------------ UI
@@ -55,6 +75,17 @@ public class DebugMenu : MonoBehaviour
         rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
         rt.anchoredPosition = new Vector2(24f, -326f);   // under the minimap
         rt.sizeDelta = new Vector2(150f, 62f);
+    }
+
+    void LateUpdate()
+    {
+        var spot = OpenButtonSpot;
+        if (spot == null || openButton == null || !spot.gameObject.activeInHierarchy) return;
+        var rt = (RectTransform)openButton.transform;
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.position = spot.TransformPoint(spot.rect.center);
+        float s = rt.lossyScale.x > 0.0001f ? spot.lossyScale.x / rt.lossyScale.x : 1f;
+        rt.sizeDelta = spot.rect.size * s;
     }
 
     // tabs: one page of buttons visible at a time (the last tab stays selected between openings)
@@ -829,13 +860,14 @@ public class DebugMenu : MonoBehaviour
     void Show(bool on)
     {
         panel.SetActive(on);
-        openButton.SetActive(!on);
+        openButton.SetActive(!on && !HideOpenButton);
         transform.SetAsLastSibling();   // above popups / Workshop
         infoT = 0f;
     }
 
     void OnDestroy()
     {
+        if (instance == this) instance = null;
         Time.timeScale = 1f;
     }
 

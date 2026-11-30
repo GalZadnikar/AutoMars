@@ -48,12 +48,19 @@ public class MobileHUD : MonoBehaviour
         if (Instance != null) Instance.ApplyLayout(bar);
     }
 
+    [Header("Weapons (UI kit V4)")]
+    [Tooltip("The two weapon slots at the bottom right (KitWeaponSlot). While it is there the player has two weapon slots in layout A too")]
+    public GameObject weaponBar;
+    [Tooltip("Faded out while the outpost panel is up: it sits over them at the bottom of the screen")]
+    public CanvasGroup[] underOutpostPanel;
+
     void ApplyLayout(bool bar)
     {
         BarLayout = bar && toolBar != null;
         if (sideTools != null) sideTools.SetActive(!BarLayout);
         if (toolBar != null) toolBar.SetActive(BarLayout);
-        PlayerWeapon.TwoSlots = BarLayout;
+        if (weaponBar != null) weaponBar.SetActive(!BarLayout);   // layout B has its own weapon tiles
+        PlayerWeapon.TwoSlots = BarLayout || weaponBar != null;
         var tools = player != null ? player.GetComponent<PlayerTools>() : FindFirstObjectByType<PlayerTools>();
         if (tools == null) return;
         if (BarLayout) tools.Equip(tools.tool);   // stays on what he holds; from now on only a tap changes it
@@ -102,6 +109,24 @@ public class MobileHUD : MonoBehaviour
 
         UpdateBasePanel();
         UpdateToolTiles();
+        UpdateCovered();
+    }
+
+    float coveredK;
+
+    /// The tool cards and the weapon slots fade out while the outpost panel covers the bottom of the screen.
+    void UpdateCovered()
+    {
+        if (underOutpostPanel == null || underOutpostPanel.Length == 0) return;
+        var op = OutpostPanel.Instance;
+        bool covered = op != null && op.Covering;
+        coveredK = Mathf.MoveTowards(coveredK, covered ? 1f : 0f, Time.unscaledDeltaTime * 8f);
+        foreach (var g in underOutpostPanel)
+        {
+            if (g == null) continue;
+            g.alpha = 1f - coveredK;
+            g.blocksRaycasts = coveredK < 0.5f;
+        }
     }
 
     // ------------------------------------------------------------------ tool tiles

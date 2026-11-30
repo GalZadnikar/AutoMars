@@ -1,0 +1,92 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f9a05febb4519a34387998741f3bd290, type: 3}
+  m_Name: UIKitTheme
+  m_EditorClassIdentifier: Assembly-CSharp::UIKitTheme
+  lilita: {fileID: 11400000, guid: fbdaf96d5c41d5245877ea606b7f5083, type: 2}
+  lilitaOutline: {fileID: 2100000, guid: 92841381a7bd686448a26e22971dd86b, type: 2}
+  lilitaOutlineBig: {fileID: 2100000, guid: d44bda8bdf2b40b409ce89005b7f74f2, type: 2}
+  lilitaShadow: {fileID: 2100000, guid: 23ee6c6720699af46941d6368cd7ee27, type: 2}
+  lilitaButton: {fileID: 2100000, guid: ede43e98e6f126042b78f18933442b7e, type: 2}
+  rubik: {fileID: 11400000, guid: c9f0ab9a170fa4c3596972aa1db04a9a, type: 2}
+  round3: {fileID: 21300000, guid: 766e2f6a3f1e80d4585f4b950fcec84d, type: 3}
+  round8: {fileID: 21300000, guid: 352f5f3fad3c9c9408279df4810ff03f, type: 3}
+  round9: {fileID: 21300000, guid: 931e2e96f5a77ff42a8c120c2f05342a, type: 3}
+  round10: {fileID: 21300000, guid: 62a21be3024036743b1adac6ddd0777c, type: 3}
+  round12: {fileID: 21300000, guid: ab3f06e4b6bb8424b93ffe3431b9810c, type: 3}
+  round16: {fileID: 21300000, guid: d641dc5cf973cc64499baaa1ea687809, type: 3}
+  pill: {fileID: 21300000, guid: 2ef21876153607248a553870bd5fb3d0, type: 3}
+  rbar: {fileID: 21300000, guid: 7b03d9a45904bfe4dbf1e654accaf989, type: 3}
+  ring10Thin: {fileID: 21300000, guid: 95f9409f45ac9064e8ad9972caf3d825, type: 3}
+  ring10: {fileID: 21300000, guid: ca3d6bddb1123d34985f2b76a7197200, type: 3}
+  ring10Thick: {fileID: 21300000, guid: 74837ac23d81b4b48bcd667bd405df7b, type: 3}
+  ring16: {fileID: 21300000, guid: 0e35fc6ad507d864385575089d36bfad, type: 3}
+  ring9: {fileID: 21300000, guid: 55966b79a5f810f4597908d4bac80da1, type: 3}
+  selRing: {fileID: 21300000, guid: 7725cfa1d198bb74881efe3ff71eafda, type: 3}
+  glow10: {fileID: 21300000, guid: bf211b107c806864f96a69469e5439ad, type: 3}
+  solidCard: {fileID: 21300000, guid: bc90d33719a042c4abe4c180b37c6ebe, type: 3}
+  circle: {fileID: 21300000, guid: 9121ded5991038d4abfc5c959a4c2749, type: 3}
+  circleRing: {fileID: 21300000, guid: 85f2cbc444ed7ab4baf6d989e5e88745, type: 3}
+  softDot: {fileID: 21300000, guid: d4b90d713a59dbc449cc6f6f4446721f, type: 3}
+  badgeUp: {fileID: 21300000, guid: 3a9e6ed695bb22a4f8c2dfadbeae6d4e, type: 3}
+  closeX: {fileID: 21300000, guid: db7740fcd42c9ba46a2617b8ea371a52, type: 3}
+  hex: {fileID: 21300000, guid: 9ea365de064f52c49b78c0c4d065eea1, type: 3}
+  triangleDown: {fileID: 21300000, guid: 7e3550a0523508b4cb331c913214e891, type: 3}
+  bandFade: {fileID: 21300000, guid: a74f3b44e87ca6842ba4e28706f1f2d8, type: 3}
+  vGradient: {fileID: 21300000, guid: 5bb44ffa01cd81142b32ef40abc19f7c, type: 3}
+  vignette: {fileID: 21300000, guid: 0caaf1a306f09004d80bfec7e9ff7048, type: 3}
+  bubble: {fileID: 21300000, guid: 9358043f01990994a9149a120d3c2394, type: 3}
+  bubbleTail: {fileID: 21300000, guid: 5c42c02138e43584cbeb233812ab6237, type: 3}
+  solidCard4: {fileID: 21300000, guid: bba230380445b5343af34fbaa1b62c46, type: 3}
+  selRing4: {fileID: 21300000, guid: d53d44fe8b8fc634d8be084c7b951632, type: 3}
+  glow4: {fileID: 21300000, guid: 1996cb645c86c1143b3f8c29876f08db, type: 3}
+  round4: {fileID: 21300000, guid: 2105ae6d4025b844aaf2991f501c357b, type: 3}
+  goalRim: {fileID: 21300000, guid: f3a1e33a633d2614c824e03ad9690491, type: 3}
+  barBlue: {fileID: 21300000, guid: cdbbde74602d94f428fab69f2d022f83, type: 3}
+  barGreen: {fileID: 21300000, guid: 9cbef3025ac1cb64fba5cbeca70b31b8, type: 3}
+  btnGreen: {fileID: 21300000, guid: 768d1643caefa46019dece2980d8afae, type: 3}
+  btnBlue: {fileID: 21300000, guid: 551c6ae3067ac4800ada74128b5ee32a, type: 3}
+  btnOrange: {fileID: 21300000, guid: efcf06717affc4fe28360a42e448a01e, type: 3}
+  btnGray: {fileID: 21300000, guid: c1c7f82c7c2d04c58b74e89020639410, type: 3}
+  btnRed: {fileID: 21300000, guid: 97638acfc24904c199deab88f8d4d119, type: 3}
+  tagRed: {fileID: 21300000, guid: 36b0c41b8320348989b71ea762c77042, type: 3}
+  tagOrange: {fileID: 21300000, guid: 3eda5ac4622cf43e182908c7d5011473, type: 3}
+  tagSky: {fileID: 21300000, guid: 156bf562d9b3b471bb5c0a9ac0663c63, type: 3}
+  tagGreen: {fileID: 21300000, guid: 67313cf3d3c9b42fe8d4da582110fa37, type: 3}
+  tagBlue: {fileID: 21300000, guid: 880c4fa424dd5498bb6d0913c07b33e3, type: 3}
+  toastRed: {fileID: 21300000, guid: 18ab48dbdefb242d29191bd9758faf4f, type: 3}
+  toastOrange: {fileID: 21300000, guid: 408b3065af25d43978444422c1e04b27, type: 3}
+  toastBlue: {fileID: 21300000, guid: 4b4d65e84998347a28cca25628aeb62b, type: 3}
+  minimapFrame: {fileID: 21300000, guid: 5b5b9b08ec2194882b13b9a0768b29f8, type: 3}
+  minimapDeco:
+  - {fileID: 21300000, guid: 9a093edd5a5ea4406ad33817209cbaa1, type: 3}
+  - {fileID: 21300000, guid: c7b1c7e6bd4d4435b84efe0c4407f6e2, type: 3}
+  - {fileID: 21300000, guid: 54c61871d505e4f68b5919571c5c7be8, type: 3}
+  - {fileID: 21300000, guid: 8a22252b01bd6494380e1e72d49db210, type: 3}
+  joystickRing: {fileID: 21300000, guid: e6fc0e35a1531433c959f8a14d0f27f5, type: 3}
+  joystickKnob: {fileID: 21300000, guid: 9eef5461907c7476d8afaaa137f84a3e, type: 3}
+  tutorialCircle: {fileID: 21300000, guid: 7b41d37a703494ad8963476c6e53076d, type: 3}
+  coin: {fileID: 21300000, guid: f9cad786abc0f4c8eab89835564477af, type: 3}
+  gem: {fileID: 21300000, guid: 8174d8b3b997044028c13e3644cd5c1a, type: 3}
+  sand: {fileID: 21300000, guid: fabe0feb02acfc2498d926a4e5787621, type: 3}
+  stone: {fileID: 21300000, guid: 060f781a73945482480877a8dbe597f6, type: 3}
+  brick: {fileID: 21300000, guid: d0322b69489162b4893bba2b85d58d11, type: 3}
+  heart: {fileID: 21300000, guid: 599526d10b6ad4c8bba72d0a943db1be, type: 3}
+  air: {fileID: 21300000, guid: 8ae7fe6a4bd654fe2966320f9293256c, type: 3}
+  bullet: {fileID: 21300000, guid: 27179ae9634fc4488838bc57f95aee4f, type: 3}
+  emptyGun: {fileID: 21300000, guid: 921286907f7a6459282ba117321841fb, type: 3}
+  statArrow: {fileID: 21300000, guid: d6a95ed90ce5c4a56bad1eb5a1743661, type: 3}
+  settings: {fileID: 21300000, guid: 75dc2e403b2d14b90b29e00fb1ba1a21, type: 3}
+  building: {fileID: 21300000, guid: a4ada7ba1d04749e881031e428dd6758, type: 3}
+  rocket: {fileID: 21300000, guid: 27693c305c8f74488b649c7dcef10d97, type: 3}
+  exclaim: {fileID: 21300000, guid: 81a18b77bc9bb40d085a730a11b2bb95, type: 3}
+  baseIcon: {fileID: 21300000, guid: ffeacae56deac4743a459e17b1514fdd, type: 3}

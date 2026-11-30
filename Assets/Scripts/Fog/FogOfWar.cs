@@ -201,6 +201,7 @@ public class FogOfWar : MonoBehaviour
             }
             curPx[i] = new Color32(v, explored[i], 0, 255);
         }
+        minimapDirty = true;   // the minimap also shows what is in sight right now (not only what is remembered)
         curTex.SetPixels32(curPx);
         curTex.Apply(false, false);
 
@@ -257,7 +258,10 @@ public class FogOfWar : MonoBehaviour
         Color32 c = minimapFogColor;
         for (int i = 0; i < explored.Length; i++)
         {
-            byte a = (byte)(c.a * (255 - explored[i]) / 255);
+            // what is remembered or in sight right now: outside the pipe range nothing is remembered, so with
+            // 'explored' alone the minimap stayed dark around the player out there
+            byte seen = visible != null && visible[i] > explored[i] ? visible[i] : explored[i];
+            byte a = (byte)(c.a * (255 - seen) / 255);
             minimapPx[i] = new Color32(c.r, c.g, c.b, a);
         }
         minimapTex.SetPixels32(minimapPx);

@@ -51,6 +51,9 @@ public class LevelNeededPopup : MonoBehaviour
 
     void Build(Sprite icon, int level)
     {
+        var th = UIKitTheme.Get();
+        if (th != null && th.lilita != null) { BuildKit(th, icon, level); return; }
+
         bool hasIcon = icon != null;
         float w = hasIcon ? 2.4f : 1.9f, h = 0.92f;
 
@@ -92,6 +95,69 @@ public class LevelNeededPopup : MonoBehaviour
         t.outlineColor = new Color32(20, 16, 26, 255);
         t.rectTransform.sizeDelta = new Vector2(2.2f, 1f);
         t.sortingOrder = 20;
+    }
+
+    /// UI kit V4 world label: dark see-through box, the tool's icon, "LVL 2 NEEDED" in outlined Lilita One
+    /// with the level in red, and a small tail pointing down at the thing.
+    void BuildKit(UIKitTheme th, Sprite icon, int level)
+    {
+        bool hasIcon = icon != null;
+        // design: 44 px tall box, 38 px icon, 14 px text (1 design px = 0.021 m here)
+        const float px = 0.021f;
+        float h = 44f * px, iconW = hasIcon ? 38f * px : 0f;
+        var box = UIKit.Css(new Color(6 / 255f, 12 / 255f, 24 / 255f, 0.72f));
+
+        var t = new GameObject("Text").AddComponent<TextMeshPro>();
+        t.transform.SetParent(transform, false);
+        t.font = th.lilita;
+        if (th.lilitaOutline != null) { t.fontSharedMaterial = th.lilitaOutline; t.gameObject.AddComponent<KitTextFace>(); }
+        t.text = "LVL <color=" + UIKit.RedHex + ">" + level + "</color>\nNEEDED";
+        t.fontSize = 14f * px * 10f;
+        t.lineSpacing = -22f;
+        t.alignment = TextAlignmentOptions.MidlineLeft;
+        t.textWrappingMode = TextWrappingModes.NoWrap;
+        t.color = Color.white;
+        t.sortingOrder = 20;
+        var size = t.GetPreferredValues(t.text);
+        float textW = size.x;
+        float w = 4f * px + iconW + 4f * px + textW + 12f * px;
+        t.rectTransform.sizeDelta = new Vector2(textW + 0.05f, h);
+        t.rectTransform.pivot = new Vector2(0f, 0.5f);
+        t.transform.localPosition = new Vector3(-w * 0.5f + 4f * px + iconW + 4f * px, 0.01f, -0.02f);
+
+        var back = new GameObject("Back").AddComponent<SpriteRenderer>();
+        back.transform.SetParent(transform, false);
+        back.sprite = th.round8 != null ? th.round8 : Pill();
+        back.drawMode = SpriteDrawMode.Sliced;
+        // the 9-sliced sprite's corners are 22 px at 100 px per unit = 0.22 m; scale the renderer so they come out ~8 design px
+        float k = 8f * px / 0.22f;
+        back.transform.localScale = new Vector3(k, k, 1f);
+        back.size = new Vector2(w, h) / k;
+        back.color = box;
+        back.sortingOrder = 18;
+
+        if (th.triangleDown != null)
+        {
+            var tail = new GameObject("Tail").AddComponent<SpriteRenderer>();
+            tail.transform.SetParent(transform, false);
+            tail.sprite = th.triangleDown;
+            float tw = 14f * px, thh = 8f * px;
+            tail.transform.localScale = new Vector3(tw / Mathf.Max(0.001f, tail.sprite.bounds.size.x), thh / Mathf.Max(0.001f, tail.sprite.bounds.size.y), 1f);
+            tail.transform.localPosition = new Vector3(-w * 0.5f + 42f * px, -h * 0.5f - thh * 0.5f, 0f);
+            tail.color = box;
+            tail.sortingOrder = 18;
+        }
+
+        if (hasIcon)
+        {
+            var ic = new GameObject("Icon").AddComponent<SpriteRenderer>();
+            ic.transform.SetParent(transform, false);
+            ic.sprite = icon;
+            float s = iconW / Mathf.Max(0.01f, Mathf.Max(icon.bounds.size.x, icon.bounds.size.y));
+            ic.transform.localScale = new Vector3(s, s, 1f);
+            ic.transform.localPosition = new Vector3(-w * 0.5f + 4f * px + iconW * 0.5f, 0f, -0.01f);
+            ic.sortingOrder = 19;
+        }
     }
 
     void LateUpdate()

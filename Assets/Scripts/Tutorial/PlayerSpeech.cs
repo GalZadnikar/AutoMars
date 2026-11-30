@@ -22,6 +22,8 @@ public class PlayerSpeech : MonoBehaviour
     [Tooltip("How far above that point the bubble floats (m)")]
     public float lift = 0.35f;
     public int charactersPerSecond = 45;
+    [Tooltip("Extra height while the air bar over the head is showing (m)")]
+    public float airBarLift = 0.5f;
     [Tooltip("Widest the bubble gets before the text wraps (canvas units)")]
     public float wrapWidth = 520f;
 
@@ -94,7 +96,9 @@ public class PlayerSpeech : MonoBehaviour
             anchor.AttachedAngle = 90f;
             anchor.KeepInView = true;
         }
-        anchor.transform.localPosition = Vector3.up * height;
+        // over the air bar while it shows (it sits just over the head)
+        var air = GetComponent<AirSupply>();
+        anchor.transform.localPosition = Vector3.up * (height + (air != null && (air.Outside || air.BarShown) ? airBarLift : 0f));
         anchor.AttachedRadius = lift;
 
         if (profile == null) profile = ScriptableObject.CreateInstance<ChatOutputProfile>();
@@ -114,6 +118,19 @@ public class PlayerSpeech : MonoBehaviour
         if (hud != null) bubble.transform.SetSiblingIndex(hud.GetSiblingIndex());
         bubble.MessageWrapWidth = wrapWidth;
         foreach (var g in bubble.GetComponentsInChildren<Graphic>(true)) g.raycastTarget = false;
+        // UI kit V4: white bubble with a dark outline and dark bold text
+        var th = UIKitTheme.Get();
+        if (th != null && th.bubble != null)
+        {
+            var bg = bubble.GetComponent<Image>();
+            if (bg != null) { bg.sprite = th.bubble; bg.type = Image.Type.Sliced; }
+            if (bubble.ExtenderComponent != null && th.bubbleTail != null) bubble.ExtenderComponent.sprite = th.bubbleTail;
+            if (bubble.MessageComponent != null)
+            {
+                bubble.MessageComponent.color = UIKit.Ink;
+                bubble.MessageComponent.fontStyle = FontStyle.Bold;
+            }
+        }
         if (alert)
         {
             var bg = bubble.GetComponent<Image>();

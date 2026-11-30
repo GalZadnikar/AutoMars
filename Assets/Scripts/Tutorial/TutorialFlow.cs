@@ -160,6 +160,46 @@ public class TutorialFlow : MonoBehaviour
     EnemySpider tutorialEnemy;
     float airWas;
 
+    // ------------------------------------------------------------------ goal card label + reward
+
+    const int StepCount = 10;
+
+    static string GoalLabel(Step s)
+    {
+        int n = StepNumber(s);
+        return n > 0 ? "STEP " + n + " OF " + StepCount : null;
+    }
+
+    static int StepNumber(Step s)
+    {
+        switch (s)
+        {
+            case Step.Ship: return 1;
+            case Step.Reveal: return 2;
+            case Step.Walk: case Step.Enemy: return 3;
+            case Step.Air: return 4;
+            case Step.Shovel: return 5;
+            case Step.Sand: return 6;
+            case Step.Build: return 7;
+            case Step.Unload: return 8;
+            case Step.Bricks: return 9;
+            case Step.Upgrade: return 10;
+            default: return 0;
+        }
+    }
+
+    /// What finishing the step pays (the numbers its GoalBanner.Complete call uses).
+    int GoalReward(Step s)
+    {
+        switch (s)
+        {
+            case Step.Ship: case Step.Enemy: case Step.Air: case Step.Shovel: case Step.Build: case Step.Unload: case Step.Bricks: return stepCoins;
+            case Step.Sand: return sandCoins;
+            case Step.Upgrade: return finalCoins;
+            default: return 0;
+        }
+    }
+
     // ------------------------------------------------------------------ lifecycle
 
     void Awake()
@@ -175,6 +215,9 @@ public class TutorialFlow : MonoBehaviour
             return;
         }
         Running = true;
+        // the goal card's small label and reward: "STEP 4 OF 10", +5
+        GoalBanner.LabelFor = () => Running ? GoalLabel(Current) : null;
+        GoalBanner.RewardFor = () => Running ? GoalReward(Current) : 0;
         PlayerHealthHUD.BarHidden = true;   // comes on when the tutorial is done
         HomeBase.SandBlocked = true;        // the sand has to go into the brick maker
         ShipPanel.Acknowledged += OnShipOk;

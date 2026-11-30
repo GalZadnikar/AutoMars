@@ -13,7 +13,8 @@ using UnityEngine.UI;
 /// (a re-run overwrites those hand changes).
 public static class MobileUIBuilder
 {
-    const string Pack = "Assets/Layer Lab/GUI Pro-FantasyRPG/ResourcesData/";
+    // the few GUI Pro-FantasyRPG files the game uses (the rest of the pack was taken out of the project)
+    const string Pack = "Assets/UI/Packs/GUI Pro-FantasyRPG/ResourcesData/";
     const string Sprites = Pack + "Sprites/Component/";
     const string Out = "Assets/UI/Mobile";
 
