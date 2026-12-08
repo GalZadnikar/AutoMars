@@ -29,6 +29,8 @@ public class Health : MonoBehaviour
     public bool invulnerable;
     [Tooltip("Can enemies pick this as a target (still takes damage either way)")]
     public bool targetable = true;
+    [Tooltip("Damage taken is multiplied by this (a boss takes 2 while it is exposed)")]
+    public float damageTakenScale = 1f;
 
     [Header("HP bar")]
     public bool showBar = true;
@@ -98,6 +100,8 @@ public class Health : MonoBehaviour
     {
         if (Current < 0f) Current = maxHP;
         if (amount <= 0f || IsDead || invulnerable) return 0f;
+        amount *= Mathf.Max(0f, damageTakenScale);
+        if (amount <= 0f) return 0f;
         float done = Mathf.Min(amount, Current);
         Current -= done;
         LastDamageTime = Time.time;
@@ -125,9 +129,12 @@ public class Health : MonoBehaviour
     public void Kill(GameObject source = null)
     {
         bool inv = invulnerable;
+        float scale = damageTakenScale;
         invulnerable = false;
+        damageTakenScale = 1f;
         Damage(Mathf.Max(1f, Current), source);
         invulnerable = inv;
+        damageTakenScale = scale;
     }
 
     void OnDrawGizmosSelected()

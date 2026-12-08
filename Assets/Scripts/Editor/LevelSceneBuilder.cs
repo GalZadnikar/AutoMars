@@ -352,9 +352,11 @@ public static class LevelSceneBuilder
         var friends = kit.Group("Friends");
         var buddy = Pad(friends, "CALL BUDDY", Kit + "/Friends/Buddy Bot.prefab", new Vector3(4f, 0f, -12f), 2f, 1, new Color(0.4f, 1f, 0.75f));
         buddy.replaceOld = false; buddy.spread = 0.5f;
-        Label(kit.transform, "COMPANION\n<size=60%>it shoots enemies, cuts rocks and clears sand near you</size>", new Vector3(4f, 0f, -16f));
+        buddy.removeWhenFull = true; buddy.removeTitle = "DESTROY BUDDY";   // stand in it again: the buddy blows up
+        Label(kit.transform, EnemyBossBuilder.BuddyLabel, new Vector3(4f, 0f, -16f));
 
         AddMissions(kit, start);
+        EnemyBossBuilder.AddArena(kit);   // BOSS ARENA north of the stations
 
         if (soft != null) soft.Build();
         if (tough != null) tough.Build();

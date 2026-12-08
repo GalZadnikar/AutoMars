@@ -1,4 +1,10 @@
+using System.Collections;
+using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
 
 /// BUDDY - the player's companion robot (prototype, in the spirit of the helper drone you get when you play
 /// Deep Rock Galactic alone). It hovers at the player's shoulder and helps with whatever is nearby:
@@ -6,7 +12,9 @@ using UnityEngine;
 ///   2. a rock / chest (MeleeTarget) near the player: it flies over and cuts it with a beam (the loot pops out as usual);
 ///   3. sand near the player: it blows it away, the sand goes to the player's counter.
 /// Otherwise it follows. It can't be hurt. Everything is a slider, and each job can be switched off.
-public class BuddyBot : MonoBehaviour
+/// Getting rid of it (SelfDestruct: it spins, sparks and blows up): tap it twice on the screen, stand in its
+/// Spawn Pad again (the pad says DESTROY BUDDY), or Debug > BOTS > DESTROY BUDDY.
+public class BuddyBot : MonoBehaviour, IPadRemovable
 {
     public static BuddyBot Instance { get; private set; }
 
@@ -61,8 +69,18 @@ public class BuddyBot : MonoBehaviour
     public Transform eye;
     public Color beamColor = new Color(0.4f, 1f, 0.75f);
 
+    [Header("Destroy")]
+    [Tooltip("Tap the buddy on the screen: it asks 'TAP AGAIN TO DESTROY', a second tap blows it up")]
+    public bool tapToDestroy = true;
+    [Tooltip("How close to the buddy a tap counts (pixels on a 1080 px wide screen)")]
+    public float tapRadius = 110f;
+    [Tooltip("Seconds the second tap has")]
+    public float confirmTime = 2.5f;
+
     /// What it is doing right now.
     public Job Current { get; private set; }
+    /// Busy blowing itself up.
+    public bool Dying { get; private set; }
 
     Vector3 vel;
     float fireT, mineT, scanT, phase, sandBank, puffT;
@@ -72,6 +90,11 @@ public class BuddyBot : MonoBehaviour
     Vector3 sandPoint;
     LineRenderer beam;
     ShotSpec spec;
+    float confirmT, pressTime;
+    Vector2 pressPos;
+    bool pressing, wasDown;
+    TextMeshPro confirmLabel;
+    static readonly List<RaycastResult> uiHits = new List<RaycastResult>();
 
     void Awake()
     {
@@ -94,6 +117,7 @@ public class BuddyBot : MonoBehaviour
 
     void Update()
     {
+        if (Dying) return;
         if (player == null)
         {
             var ph = PlayerHealth.Instance;
@@ -102,6 +126,7 @@ public class BuddyBot : MonoBehaviour
             transform.position = Home();
         }
         float dt = Time.deltaTime;
+        TapCheck(dt);
 
         // look for work a few times a second
         scanT -= dt;
@@ -265,4 +290,111 @@ public class BuddyBot : MonoBehaviour
     }
 
     static float Flat(Vector3 a, Vector3 b) { a.y = b.y = 0f; return Vector3.Distance(a, b); }
+
+    // ------------------------------------------------------------------ destroy
+
+    /// The Spawn Pad that made it removes it: it blows up.
+    public void RemoveByPad() => SelfDestruct();
+
+    /// Spins, throws sparks for a moment and explodes. Gone for good (call a new one from the pad).
+    public void SelfDestruct()
+    {
+        if (Dying) return;
+        Dying = true;
+        Current = Job.Follow;
+        if (beam != null) beam.enabled = false;
+        if (confirmLabel != null) confirmLabel.gameObject.SetActive(false);
+        StartCoroutine(DestroyRoutine());
+    }
+
+    IEnumerator DestroyRoutine()
+    {
+        const float time = 0.6f;
+        Vector3 from = transform.position;
+        float spark = 0f;
+        for (float t = 0f; t < time; t += Time.deltaTime)
+        {
+            float k = t / time;
+            transform.position = from + Vector3.down * (0.6f * k * k) + Random.insideUnitSphere * 0.06f;
+            if (model != null) model.localRotation = Quaternion.Euler(25f * k, 1100f * k * k, -25f * k);
+            spark -= Time.deltaTime;
+            if (spark <= 0f) { spark = 0.09f; CombatFX.Hit(EyePos, Random.onUnitSphere, new Color(1f, 0.75f, 0.3f), 0.7f); }
+            yield return null;
+        }
+        CombatFX.Explode(EyePos, 0.9f, beamColor);
+        if (player != null && Vector3.Distance(player.position, transform.position) < 12f) CameraShake.Kick(0.18f, null, 0.2f);
+        Destroy(gameObject);
+    }
+
+    /// Tap on the buddy: first tap asks, second tap (within Confirm Time) destroys it.
+    void TapCheck(float dt)
+    {
+        if (confirmT > 0f)
+        {
+            confirmT -= dt;
+            ShowConfirm(confirmT > 0f);
+        }
+        if (!tapToDestroy || UIState.ModalOpen) return;
+        var ptr = Pointer.current;
+        if (ptr == null) return;
+        // press / release tracked here (not wasPressedThisFrame), so a tap is never missed between input updates
+        bool down = ptr.press.isPressed;
+        bool pressedNow = down && !wasDown, releasedNow = !down && wasDown;
+        wasDown = down;
+        if (pressedNow) { pressing = true; pressPos = ptr.position.ReadValue(); pressTime = Time.unscaledTime; }
+        if (!pressing || !releasedNow) return;
+        pressing = false;
+
+        Vector2 pos = ptr.position.ReadValue();
+        float px = Mathf.Min(Screen.width, Screen.height) / 1080f;   // UI pixels -> screen pixels
+        if ((pos - pressPos).magnitude > 35f * px || Time.unscaledTime - pressTime > 0.45f) return;   // a drag or a hold, not a tap
+        var cam = Camera.main;
+        if (cam == null) return;
+        Vector3 sp = cam.WorldToScreenPoint(model != null ? model.position : transform.position);
+        if (sp.z <= 0f || ((Vector2)sp - pos).magnitude > tapRadius * px) return;
+        if (OnButton(pos)) return;
+
+        if (confirmT > 0f) { SelfDestruct(); return; }
+        confirmT = confirmTime;
+        CombatFX.Hit(EyePos, Vector3.up, new Color(1f, 0.35f, 0.3f), 0.7f);
+    }
+
+    /// True when the tap was on a HUD button (the full-screen joystick area doesn't count).
+    static bool OnButton(Vector2 pos)
+    {
+        var es = EventSystem.current;
+        if (es == null) return false;
+        uiHits.Clear();
+        es.RaycastAll(new PointerEventData(es) { position = pos }, uiHits);
+        foreach (var h in uiHits)
+            if (h.gameObject != null && h.gameObject.GetComponentInParent<Selectable>() != null) return true;
+        return false;
+    }
+
+    void ShowConfirm(bool on)
+    {
+        if (confirmLabel == null)
+        {
+            if (!on) return;
+            var go = new GameObject("Destroy Confirm");
+            go.transform.SetParent(transform, false);
+            confirmLabel = go.AddComponent<TextMeshPro>();
+            confirmLabel.text = "TAP AGAIN\n<size=80%>TO DESTROY</size>";
+            confirmLabel.fontSize = 3.2f;
+            confirmLabel.fontStyle = FontStyles.Bold;
+            confirmLabel.alignment = TextAlignmentOptions.Center;
+            confirmLabel.textWrappingMode = TextWrappingModes.NoWrap;
+            confirmLabel.rectTransform.sizeDelta = new Vector2(6f, 2f);
+            confirmLabel.color = new Color(1f, 0.45f, 0.38f);
+            confirmLabel.outlineWidth = 0.25f;
+            confirmLabel.outlineColor = new Color32(40, 15, 15, 255);
+        }
+        confirmLabel.gameObject.SetActive(on);
+        if (!on) return;
+        confirmLabel.transform.position = EyePos + Vector3.up * 1.1f;
+        var cam = Camera.main;
+        if (cam != null) confirmLabel.transform.rotation = cam.transform.rotation;
+        float pulse = 1f + 0.08f * Mathf.Sin(Time.time * 14f);
+        confirmLabel.transform.localScale = Vector3.one * pulse;
+    }
 }

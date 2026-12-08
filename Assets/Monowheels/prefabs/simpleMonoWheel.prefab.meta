@@ -1,0 +1,14 @@
+fileFormatVersion: 2
+guid: 158f2aa2033007745aa450f29632b445
+PrefabImporter:
+  externalObjects: {}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 323920
+  packageName: Monowheels Pack
+  packageVersion: 1.0
+  assetPath: Assets/Monowheels/prefabs/simpleMonoWheel.prefab
+  uploadId: 769193

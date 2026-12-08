@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 40e4be64ac0327f40beac65566ec8e15
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 2100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 323920
+  packageName: Monowheels Pack
+  packageVersion: 1.0
+  assetPath: Assets/Monowheels/textureAndMaterials/metalicMaterial1.mat
+  uploadId: 769193

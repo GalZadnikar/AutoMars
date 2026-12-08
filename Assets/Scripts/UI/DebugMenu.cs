@@ -269,6 +269,11 @@ public class DebugMenu : MonoBehaviour
         Btn("SPAWN DRONE", g, SpawnDrone);
         Btn("3 DRONES", g, () => { for (int i = 0; i < 3; i++) SpawnDrone(); });
         Btn("DELETE BOTS", g, DeleteBots, Danger);
+        Btn("DESTROY BUDDY", g, () =>
+        {
+            if (BuddyBot.Instance != null) BuddyBot.Instance.SelfDestruct();
+            else GameToast.Show("NO BUDDY OUT", new Color(0.4f, 1f, 0.75f));
+        }, Danger);
 
         g = Section(p, "BATTERY (ALL BOTS)");
         Btn("BATTERY 100%", g, () => SetBattery(1f));
@@ -326,6 +331,8 @@ public class DebugMenu : MonoBehaviour
         Btn("SPAWN ENEMY DRONE", g, () => SpawnEnemy(true));
         Btn("SPAWN LEECH", g, SpawnLeech);
         Btn("SPAWN SPIDER", g, SpawnSpider);
+        Btn("BOSS: RAVAGER", g, () => SpawnBoss(0));
+        Btn("BOSS: ORACLE", g, () => SpawnBoss(1));
         Btn("DROP 5 TRASH", g, () => { var pt = PlayerT(); if (pt != null) LooseTrash.Drop(pt.position + pt.forward * 3f, 5, 1.5f, 0f); });
         Btn("FIRE AT ENEMY", g, FireAtEnemy);
         Btn("KILL ENEMIES", g, KillEnemies, Danger);
@@ -543,6 +550,15 @@ public class DebugMenu : MonoBehaviour
         if (p == null) return;
         var s = EnemySpider.Spawn(Ahead(p, 8f));
         GameToast.Show(s != null ? "SPIDER SPAWNED" : "NO SPIDER PREFAB (Tools > Trash Game > 13. Enemies (Spider Prefab))", new Color(1f, 0.4f, 0.3f));
+    }
+
+    // a boss 16 m ahead, facing the player (it wakes up at 13 m: step toward it)
+    static void SpawnBoss(int variant)
+    {
+        var p = PlayerT();
+        if (p == null) return;
+        var b = EnemyBoss.Spawn(variant, Ahead(p, 16f), p.position);
+        GameToast.Show(b != null ? b.bossName + " 16 m AHEAD" : "NO BOSS PREFAB (Tools > AutoMars > Bosses > Build Boss Prefabs)", new Color(1f, 0.45f, 0.3f));
     }
 
     static readonly ShotSpec debugShot = new ShotSpec { damage = 20f, speed = 24f };

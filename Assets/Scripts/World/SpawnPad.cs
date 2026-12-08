@@ -7,6 +7,8 @@ using UnityEngine.Events;
 /// Mostly it spawns a prefab a few metres away (an enemy to test a weapon on, a drone, a rock ...), but it can
 /// also just call something (On Triggered: refill a sand field, heal the player ...).
 /// Step out and in again for the next one. The label shows how many are alive.
+/// With Remove When Full the pad turns red once it is full: standing in it again removes what it made
+/// (the buddy explodes, a boss leaves the arena ...).
 public class SpawnPad : MonoBehaviour
 {
     [Tooltip("Text over the pad")]
@@ -18,6 +20,11 @@ public class SpawnPad : MonoBehaviour
     public int maxAlive = 4;
     [Tooltip("On = the ones from before are removed first")]
     public bool replaceOld;
+    [Tooltip("When it is full, standing in it again removes what it made (the pad turns red)")]
+    public bool removeWhenFull;
+    [Tooltip("Text over the pad while standing in it would remove")]
+    public string removeTitle = "REMOVE";
+    public Color removeColor = new Color(1f, 0.3f, 0.25f);
 
     [Header("Pad")]
     public float radius = 1.3f;
@@ -99,19 +106,25 @@ public class SpawnPad : MonoBehaviour
             inside = d.magnitude <= radius;
         }
         bool full = prefab != null && maxAlive > 0 && !replaceOld && alive.Count >= maxAlive;
+        bool removing = full && removeWhenFull;
         if (!inside) { armed = true; held = 0f; }
-        else if (armed && !full)
+        else if (armed && (!full || removing))
         {
             held += Time.deltaTime;
-            if (held >= holdSeconds) { armed = false; held = 0f; Trigger(); }
+            if (held >= holdSeconds)
+            {
+                armed = false; held = 0f;
+                if (removing) RemoveAll(); else Trigger();
+            }
         }
 
         float k = holdSeconds > 0f ? Mathf.Clamp01(held / holdSeconds) : 0f;
-        Color c = full ? Color.Lerp(color, Color.grey, 0.7f) : color;
+        Color tone = removing ? removeColor : color;
+        Color c = full && !removing ? Color.Lerp(color, Color.grey, 0.7f) : tone;
         c.a = 0.9f; ring.startColor = ring.endColor = c;
         c.a = armed ? 0.15f + 0.75f * k : 0.1f; fill.startColor = fill.endColor = c;
-        label.text = title + (prefab != null && maxAlive > 0 ? "\n<size=70%>" + alive.Count + " / " + maxAlive + "</size>" : "");
-        label.color = Color.Lerp(color, Color.white, 0.5f);
+        label.text = (removing ? removeTitle : title) + (prefab != null && maxAlive > 0 ? "\n<size=70%>" + alive.Count + " / " + maxAlive + "</size>" : "");
+        label.color = Color.Lerp(tone, Color.white, 0.5f);
         Vector3 lp = transform.position; lp.y = GroundUtil.Height(lp, lp.y) + 2.3f;
         label.transform.position = lp;
         var cam = Camera.main;
@@ -139,6 +152,13 @@ public class SpawnPad : MonoBehaviour
             if (drone != null) { drone.home = pos; drone.homeRadius = Mathf.Max(2f, spread + 2f); }
             var melee = go.GetComponent<MeleeTarget>();
             if (melee != null && spider == null) melee.respawnDelay = 0f;
+            var boss = go.GetComponent<EnemyBoss>();
+            if (boss != null)
+            {
+                boss.respawnDelay = 0f;
+                Vector3 look = transform.position - pos; look.y = 0f;   // it faces the pad, where the player comes from
+                if (look.sqrMagnitude > 0.01f) go.transform.rotation = Quaternion.LookRotation(look);
+            }
             alive.Add(go);
             CombatFX.Hit(pos + Vector3.up * 0.6f, Vector3.up, color, 1.4f);
         }
@@ -151,6 +171,19 @@ public class SpawnPad : MonoBehaviour
         alive.Clear();
     }
 
+    /// Removes everything this pad made, each in its own way if it has one (IPadRemovable: the buddy explodes ...).
+    public void RemoveAll()
+    {
+        foreach (var g in alive)
+        {
+            if (g == null) continue;
+            var r = g.GetComponent<IPadRemovable>();
+            if (r != null) r.RemoveByPad();
+            else { CombatFX.Hit(g.transform.position + Vector3.up * 0.6f, Vector3.up, removeColor, 1.4f); Destroy(g); }
+        }
+        alive.Clear();
+    }
+
     void OnDrawGizmos()
     {
         Gizmos.color = color;
@@ -159,4 +192,10 @@ public class SpawnPad : MonoBehaviour
         Gizmos.DrawLine(transform.position, SpawnPoint);
         Gizmos.DrawWireSphere(SpawnPoint, Mathf.Max(0.3f, spread));
     }
+}
+
+/// Something a Spawn Pad made that leaves in its own way when the pad removes it (explodes, burrows away ...).
+public interface IPadRemovable
+{
+    void RemoveByPad();
 }

@@ -1,0 +1,15 @@
+fileFormatVersion: 2
+guid: 94cbb832e0666df47a57f4066548aa33
+NativeFormatImporter:
+  externalObjects: {}
+  mainObjectFileID: 2100000
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 323920
+  packageName: Monowheels Pack
+  packageVersion: 1.0
+  assetPath: Assets/Monowheels/textureAndMaterials/softMaterial.mat
+  uploadId: 769193
