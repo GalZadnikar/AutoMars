@@ -17,6 +17,8 @@ public class BiomeMap : MonoBehaviour
 
     [Tooltip("The biome everywhere no zone covers")]
     public BiomeDef baseBiome;
+    [Tooltip("Optional: a Ground Look asset that redraws the whole map in another style (one colour, rough brown, colour per area...). It changes colours, smooth / rough shading, loose rocks and cliff blocks, never the height of the ground. Empty = every area and zone looks like its own biome")]
+    public GroundLook look;
     public Material groundMaterial;
     public Material rockMaterial;
     [Tooltip("Material of the cliff blocks (same shader, Rock Mode = 2). Empty = they use the rock material")]
@@ -254,14 +256,24 @@ public class BiomeMap : MonoBehaviour
         if (cliffMaterial != null) Push(cliffMaterial, 2f);
 
         // the ground's shading and hills follow the biomes: rebuild it when that picture changed
+        // a look can switch the cliff blocks on or off
+        bool blocksChanged = false;
+        if (look != null && ground.cliffBlocks != look.cliffBlocks)
+        {
+            ground.cliffBlocks = look.cliffBlocks;
+            blocksChanged = true;
+#if UNITY_EDITOR
+            if (!Application.isPlaying) UnityEditor.EditorUtility.SetDirty(ground);
+#endif
+        }
         float sig = pathFlatten;
         for (int i = 0; i < n; i += 97) sig += (SmoothAtIndex(i) + HillAmpAtIndex(i) * 3.1f) * (1 + i % 7);
         foreach (var d in slots) if (d != null) sig += d.hillScale * 11f + d.hillStretch * 0.7f + d.hillAngle * 0.013f + d.hillCrest * 1.9f;
-        if (!Mathf.Approximately(sig, smoothSig))
+        if (!Mathf.Approximately(sig, smoothSig) || blocksChanged)
         {
             bool first = smoothSig < 0f;
             smoothSig = sig;
-            if (!first && ground != null && !building) { building = true; try { ground.Build(); } finally { building = false; } }
+            if ((!first || blocksChanged) && ground != null && !building) { building = true; try { ground.Build(); } finally { building = false; } }
         }
     }
 
@@ -272,6 +284,9 @@ public class BiomeMap : MonoBehaviour
 
     BiomeDef Slot(int c) => c < slots.Count && slots[c] != null ? slots[c] : baseBiome;
 
+    /// How the biome painted here is drawn: the Ground Look can replace it (colours, smoothness), never its hills.
+    BiomeDef Drawn(BiomeDef b) => look != null ? look.Resolve(b) : b;
+
     float SmoothAtIndex(int pixel)
     {
         int k = pixel * MaxBiomes;
@@ -280,7 +295,7 @@ public class BiomeMap : MonoBehaviour
         {
             float w = weights[k + c];
             if (w <= 0f) continue;
-            var def = Slot(c);
+            var def = Drawn(Slot(c));
             if (def != null) s += w * def.smoothness;
         }
         return Mathf.Clamp01(Mathf.Lerp(s, 1f, pathW[pixel]));   // paths are always smooth
@@ -367,7 +382,7 @@ public class BiomeMap : MonoBehaviour
         var ids = ColourIds;
         for (int s = 0; s < MaxBiomes; s++)
         {
-            var def = Slot(s);
+            var def = Drawn(Slot(s));
             if (def == null) continue;
             m.SetColor(ids[s, 0], def.GroundA);
             m.SetColor(ids[s, 1], def.GroundB);

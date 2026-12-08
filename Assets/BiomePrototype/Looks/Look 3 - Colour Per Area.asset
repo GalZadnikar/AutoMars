@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c647dea645493604fb21e13d243258ef, type: 3}
+  m_Name: Look 3 - Colour Per Area
+  m_EditorClassIdentifier: Assembly-CSharp::GroundLook
+  note: 'Every painted area uses its own biome: yellow dunes with ridges, dark wasteland,
+    red canyon, plum mesa.'
+  oneGround: 0
+  ground: {fileID: 11400000, guid: 6c694eb12af00904abd9a7ebc5f5c271, type: 2}
+  keep: []
+  swaps: []
+  hills: 1
+  cliffBlocks: 1

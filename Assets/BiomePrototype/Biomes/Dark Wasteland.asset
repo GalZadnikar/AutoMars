@@ -21,7 +21,7 @@ MonoBehaviour:
   saturation: 1
   brightness: 1
   smoothness: 0
-  hills: 0.55
+  hills: 0
   hillScale: 0.16
   hillStretch: 1
   hillAngle: 30
