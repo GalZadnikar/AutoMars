@@ -39,6 +39,8 @@ public class BaseUpgradePanel : MonoBehaviour
     public int[] brickCost = { 10, 25, 50, 90 };
     [Tooltip("Off = hidden (the tutorial switches it on when it is time)")]
     public bool available = true;
+    [Tooltip("Move speed the player gains with every base level (m/s). 0 = none")]
+    public float speedPerLevel = 0.15f;
 
     const string Good = "#9CFF6B", Bad = "#FF6A5A", Gold = "#FFD54A";
 
@@ -124,7 +126,11 @@ public class BaseUpgradePanel : MonoBehaviour
             int now = Mathf.RoundToInt(pipe.RangeAt(pipe.level)), next = Mathf.RoundToInt(pipe.RangeAt(pipe.level + 1));
             if (headlineText != null) headlineText.text = "UPGRADE BASE";
             Line(0, "Pipe range <color=" + Gold + ">" + now + " m</color> > <color=" + Good + ">" + next + " m</color>");
-            Line(1, "More room to explore around the base.");
+            var mover = player != null ? player.GetComponent<JoystickPlayerController>() : null;
+            if (mover != null && speedPerLevel > 0f)
+                Line(1, "Move speed <color=" + Gold + ">" + mover.moveSpeed.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + "</color> > <color=" + Good + ">"
+                        + (mover.moveSpeed + speedPerLevel).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + "</color>");
+            else Line(1, "More room to explore around the base.");
             Line(2, null);
         }
 
@@ -160,6 +166,8 @@ public class BaseUpgradePanel : MonoBehaviour
         }
         punch = 1f;
         pipe.SetLevel(pipe.level + 1);   // the range grows: PipeTether plays the expand effect by itself
+        var walker = player != null ? player.GetComponent<JoystickPlayerController>() : null;
+        if (walker != null && speedPerLevel > 0f) walker.moveSpeed += speedPerLevel;
         GameToast.Show("BASE UPGRADED!", new Color(0.5f, 1f, 0.45f));
         signature = int.MinValue;
         Upgraded?.Invoke(pipe.level);

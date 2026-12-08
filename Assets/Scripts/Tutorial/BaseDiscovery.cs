@@ -19,6 +19,8 @@ public class BaseDiscovery : MonoBehaviour
     public string foundToast = "BASE FOUND";
     [Tooltip("Not drawn at all until it is found (else only the dark hides it)")]
     public bool hideUntilFound = true;
+    [Tooltip("Relays: stays undiscovered until the player gets there, also when no tutorial runs")]
+    public bool mustBeFound;
 
     public bool Discovered { get; private set; }
 
@@ -49,7 +51,7 @@ public class BaseDiscovery : MonoBehaviour
     void Start()
     {
         // no tutorial running (skipped, a later start): the base is known from the beginning
-        if (!TutorialFlow.Running && !Discovered)
+        if (!TutorialFlow.Running && !Discovered && !mustBeFound)
         {
             Discovered = true;
             if (hideUntilFound) Show(true);

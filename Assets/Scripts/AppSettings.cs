@@ -13,6 +13,10 @@ public static class AppSettings
     {
         QualitySettings.vSyncCount = 0;
         Application.targetFrameRate = TargetFps;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        // Browser: -1 lets the page's own frame callback drive the game (smoother than a timer-based 60)
+        Application.targetFrameRate = -1;
+#endif
 
 #if UNITY_ANDROID || UNITY_IOS
         Screen.autorotateToPortrait = false;

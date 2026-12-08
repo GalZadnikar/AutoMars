@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0b4d556c379f83c49aa19c2f697aaa04, type: 3}
+  m_Name: Rust Mesa
+  m_EditorClassIdentifier: Assembly-CSharp::BiomeDef
+  groundA: {r: 0.76, g: 0.52, b: 0.64, a: 1}
+  groundB: {r: 0.72, g: 0.48, b: 0.6, a: 1}
+  rock: {r: 0.48, g: 0.3, b: 0.42, a: 1}
+  cliffSide: {r: 0.54, g: 0.31, b: 0.45, a: 1}
+  cliffTop: {r: 0.93, g: 0.74, b: 0.82, a: 1}
+  hueShift: 0
+  saturation: 1
+  brightness: 1
+  smoothness: 0.6
+  hills: 0
+  hillScale: 0.06
+  hillStretch: 1
+  hillAngle: 30
+  hillCrest: 0.6

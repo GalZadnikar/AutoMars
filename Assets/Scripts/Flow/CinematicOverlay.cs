@@ -203,6 +203,19 @@ public class CinematicOverlay : MonoBehaviour
         skipGo.SetActive(false);
 
         ApplyBars(0f);
+        ApplyScreenLayout();
+        ScreenLayout.OnChanged += ApplyScreenLayout;
+    }
+
+    void OnDestroy() { ScreenLayout.OnChanged -= ApplyScreenLayout; }
+
+    /// Landscape (web 16:9): the canvas is 1920 units tall on a short screen, so the texts get bigger to stay readable.
+    void ApplyScreenLayout()
+    {
+        bool landscape = Screen.width > Screen.height;
+        if (caption != null) caption.fontSize = landscape ? 80 : 52;
+        if (skipLabel != null) skipLabel.fontSize = landscape ? 58 : 40;
+        if (skipButton != null) ((RectTransform)skipButton.transform).sizeDelta = landscape ? new Vector2(350f, 124f) : new Vector2(250f, 96f);
     }
 
     static Image MakeImage(string name, Transform parent, Sprite sprite, Color color)

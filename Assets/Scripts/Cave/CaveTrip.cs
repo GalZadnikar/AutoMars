@@ -36,6 +36,10 @@ public static class CaveTrip
     public static int DiamondReward = 15;
 
     public static event Action Entered, Exited;
+    /// The player climbed out with the diamond (not knocked out on the way).
+    public static event Action DiamondSecured;
+    /// Off = no gems for the diamond: a listener of DiamondSecured hands out its own reward (the ship's power crystal).
+    public static bool PaysGems = true;
 
     static Runner runner;
     static Saved saved;
@@ -46,7 +50,7 @@ public static class CaveTrip
     static void ResetStatics()
     {
         InCave = false; Busy = false; Level = null; CaveScene = default; HasDiamond = false;
-        Entered = null; Exited = null; runner = null; saved = null; entrance = null; rope = null;
+        Entered = null; Exited = null; DiamondSecured = null; PaysGems = true; runner = null; saved = null; entrance = null; rope = null;
     }
 
     /// Go into the cave. `from` = the entrance (the player hops into it and comes back out of it);
@@ -228,8 +232,12 @@ public static class CaveTrip
 
         if (diamond && !knockedOut)
         {
-            if (Economy.Instance != null) Economy.Instance.Add(ResourceKind.Gems, DiamondReward);
-            GameToast.Show("DIAMOND SECURED!  +" + DiamondReward + " GEMS", new Color(1f, 0.5f, 0.95f));
+            if (PaysGems)
+            {
+                if (Economy.Instance != null) Economy.Instance.Add(ResourceKind.Gems, DiamondReward);
+                GameToast.Show("DIAMOND SECURED!  +" + DiamondReward + " GEMS", new Color(1f, 0.5f, 0.95f));
+            }
+            DiamondSecured?.Invoke();
         }
         else if (diamond) GameToast.Show("THE DIAMOND WAS LOST IN THE CAVE", new Color(1f, 0.45f, 0.35f));
         yield return new WaitForSecondsRealtime(0.4f);

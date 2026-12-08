@@ -15,7 +15,7 @@ public class GroundZoneEditor : Editor
         EditorGUILayout.HelpBox($"Steepest wall: {s:0}°  " + (s > 50f ? "(blocks player and spiders)" : s > 45f ? "(blocks the player)" : "(walkable)"),
             s > 45f ? MessageType.Warning : MessageType.Info);
 
-        if (z is HeightZone h && h.shape == HeightZone.Shape.Polygon)
+        if (z is HeightZone h && (h.shape == HeightZone.Shape.Polygon || h.shape == HeightZone.Shape.Path))
         {
             using (new EditorGUILayout.HorizontalScope())
             {
@@ -71,7 +71,8 @@ public class GroundZoneEditor : Editor
                     for (int i = 0; i < n; i++)
                     {
                         Vector3 w = c + rot * h.points[i];
-                        if (n > 2) Handles.DrawLine(w, c + rot * h.points[(i + 1) % n], 2f);
+                        if (h.shape == HeightZone.Shape.Path) { if (i + 1 < n) Handles.DrawLine(w, c + rot * h.points[i + 1], 2f); }
+                        else if (n > 2) Handles.DrawLine(w, c + rot * h.points[(i + 1) % n], 2f);
                         EditorGUI.BeginChangeCheck();
                         Vector3 moved = Handles.FreeMoveHandle(w, HandleUtility.GetHandleSize(w) * 0.12f, Vector3.zero, Handles.SphereHandleCap);
                         if (EditorGUI.EndChangeCheck())

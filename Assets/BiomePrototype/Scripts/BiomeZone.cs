@@ -23,6 +23,8 @@ public class BiomeZone : MonoBehaviour
     public enum Shape { Circle, Box, Path, Polygon }
 
     public BiomeDef biome;
+    [Tooltip("On = this zone paints a PATH on top of whatever biome is there (lighter, smooth, clean edge, no loose rocks). The biome above is ignored")]
+    public bool paintPath;
     public Shape shape = Shape.Circle;
     [Tooltip("Higher = drawn on top")]
     public int order = 0;
@@ -128,19 +130,22 @@ public class BiomeZone : MonoBehaviour
     /// World XZ rectangle that can be affected (for fast baking).
     public Rect WorldBounds()
     {
-        float r;
-        switch (shape)
-        {
-            case Shape.Circle: r = radius; break;
-            case Shape.Box: r = boxSize.magnitude * 0.5f; break;
-            default:
-                r = 0f;
-                foreach (var pt in points) r = Mathf.Max(r, new Vector2(pt.x, pt.z).magnitude);
-                if (shape == Shape.Path) r += pathWidth * 0.5f;
-                break;
-        }
-        r += softness + wobble + 0.5f;
+        float pad = softness + wobble + 0.5f;
         Vector3 c = transform.position;
-        return new Rect(c.x - r, c.z - r, r * 2f, r * 2f);
+        if (shape == Shape.Circle || shape == Shape.Box || points.Count == 0)
+        {
+            float r = (shape == Shape.Circle ? radius : shape == Shape.Box ? boxSize.magnitude * 0.5f : 0f) + pad;
+            return new Rect(c.x - r, c.z - r, r * 2f, r * 2f);
+        }
+        // Path / Polygon: the box around the points (big outlines would otherwise bake the whole map)
+        var rot = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
+        float x0 = float.MaxValue, x1 = float.MinValue, z0 = float.MaxValue, z1 = float.MinValue;
+        foreach (var pt in points)
+        {
+            Vector3 w = c + rot * new Vector3(pt.x, 0f, pt.z);
+            x0 = Mathf.Min(x0, w.x); x1 = Mathf.Max(x1, w.x); z0 = Mathf.Min(z0, w.z); z1 = Mathf.Max(z1, w.z);
+        }
+        if (shape == Shape.Path) pad += pathWidth * 0.5f;
+        return new Rect(x0 - pad, z0 - pad, x1 - x0 + pad * 2f, z1 - z0 + pad * 2f);
     }
 }

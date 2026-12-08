@@ -1,0 +1,28 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0b4d556c379f83c49aa19c2f697aaa04, type: 3}
+  m_Name: Crash Flats
+  m_EditorClassIdentifier: Assembly-CSharp::BiomeDef
+  groundA: {r: 0.92941177, g: 0.7607843, b: 0.6117647, a: 1}
+  groundB: {r: 0.89411765, g: 0.7058824, b: 0.54509807, a: 1}
+  rock: {r: 0.6901961, g: 0.45490196, b: 0.3529412, a: 1}
+  cliffSide: {r: 0.8, g: 0.5, b: 0.4, a: 1}
+  cliffTop: {r: 0.99, g: 0.86, b: 0.74, a: 1}
+  hueShift: 0
+  saturation: 1
+  brightness: 1
+  smoothness: 0.75
+  hills: 0
+  hillScale: 0.06
+  hillStretch: 1
+  hillAngle: 30
+  hillCrest: 0.6

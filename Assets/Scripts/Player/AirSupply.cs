@@ -13,10 +13,13 @@ public class AirSupply : MonoBehaviour
     public static AirSupply Instance { get; private set; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { Instance = null; NoDamage = false; }
+    static void ResetStatics() { Instance = null; NoDamage = false; AirPocketAt = null; }
 
     /// Tutorial: with no air left everything looks the same (circle gone, red thump on every heartbeat) but no HP is lost.
     public static bool NoDamage;
+
+    /// Air posts: true = this ground point is inside an air pocket (the tank refills there although the pipe is off).
+    public static System.Func<Vector3, bool> AirPocketAt;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
@@ -168,7 +171,7 @@ void Update()
         bool outside = pt != null && pt.Detached;
         float dt = Time.deltaTime;
 
-        if (outside)
+        if (outside && !(AirPocketAt != null && AirPocketAt(transform.position)))
         {
             if (!PlayerHealth.KnockedOut)
             {

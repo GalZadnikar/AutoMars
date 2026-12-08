@@ -42,6 +42,8 @@ public class TutorialFlow : MonoBehaviour
     public bool playTutorial = true;
     [Tooltip("Where the player stands when the tutorial is skipped (AutoMars > Skip Tutorial On Play, DEBUG > SKIP ALL). Empty = next to the base, towards the brick maker")]
     public Transform skipSpawnPoint;
+    [Tooltip("World scenes: always start in the state the tutorial leaves behind (no tutorial, no 'skipped' toast)")]
+    public bool alwaysSkip;
 
     [Header("Scene")]
     public Transform player;
@@ -206,7 +208,7 @@ public class TutorialFlow : MonoBehaviour
     {
         Instance = this;
         if (!playTutorial) { enabled = false; return; }
-        if (DevStart.SkipTutorial)
+        if (DevStart.SkipTutorial || alwaysSkip)
         {
             // testing: start as if the tutorial was already played. Not Running, so the base etc. start known
             startSkipped = true;
@@ -318,7 +320,7 @@ public class TutorialFlow : MonoBehaviour
         int coins = 7 * stepCoins + sandCoins + finalCoins + enemyCoins - (brickSite != null ? brickSite.coinCost : 0);
         if (coins > 0 && Economy.Instance != null) Economy.Instance.Add(ResourceKind.Coins, coins);   // what the goals would have paid
         Current = Step.Done;
-        GameToast.Show("TUTORIAL SKIPPED (AutoMars > Skip Tutorial On Play)", Color.white);
+        if (!alwaysSkip) GameToast.Show("TUTORIAL SKIPPED (AutoMars > Skip Tutorial On Play)", Color.white);
     }
 
     /// What the tutorial leaves behind: shovel, sand pile gone, brick maker built, the pump gone (on the base pipe), base upgraded once.

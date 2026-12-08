@@ -18,6 +18,10 @@ public abstract class GroundZone : MonoBehaviour
     [Tooltip("Length of the ramp on the open side (m). Long = gentle walk out.")]
     public float rampLength = 8f;
 
+    [Header("Walls")]
+    [Tooltip("On = the steep walls of this zone are covered with big blocks with light tops (only when the ground has Cliff Blocks on). Off = the natural folded wall, like before")]
+    public bool blockWalls = true;
+
     [Header("Look")]
     [Tooltip("0..1: level the ground inside, so the floor / top is flat at a known height")]
     [Range(0f, 1f)] public float flatten = 0f;

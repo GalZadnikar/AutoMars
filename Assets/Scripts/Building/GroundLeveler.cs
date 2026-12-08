@@ -197,6 +197,8 @@ public static class GroundLeveler
 
         mesh.vertices = newVerts;
         mesh.RecalculateNormals();   // unshared verts => stays flat-shaded
+        var lpg = ground.GetComponent<LowPolyGround>();
+        if (lpg != null) lpg.SmoothNormals();   // smooth biomes keep their soft shading
         mesh.RecalculateBounds();
         var col = ground.GetComponent<MeshCollider>();
         if (col != null) { col.sharedMesh = null; col.sharedMesh = mesh; }

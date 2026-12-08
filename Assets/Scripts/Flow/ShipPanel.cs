@@ -94,6 +94,8 @@ public class ShipPanel : MonoBehaviour
 
     void Refresh()
     {
+        var proj = ShipProject.Instance;
+        if (proj != null) { RefreshProject(proj); return; }
         int have = KeyItems.Crystals, need = shown.crystalsNeeded;
         int sig = (have * 31 + need) * 2 + (shown.repaired ? 1 : 0);
         if (sig == signature) return;
@@ -144,6 +146,37 @@ public class ShipPanel : MonoBehaviour
         if (button != null) button.interactable = !shown.repaired;
     }
 
+    /// World scenes: the ship is a project of several parts (ShipProject). The lines are the checklist.
+    void RefreshProject(ShipProject proj)
+    {
+        int sig = 7919;
+        for (int i = 0; i < proj.Count; i++) sig = sig * 31 + (proj.parts[i].installed ? 2 : 0) + (proj.Carrying(i) ? 1 : 0);
+        if (sig == signature) return;
+        signature = sig;
+
+        if (titleText != null) titleText.text = shown.displayName;
+        if (header != null) header.color = headerColor;
+        if (icon != null) { icon.sprite = crystalIcon; icon.enabled = crystalIcon != null; }
+        if (levelText != null) levelText.text = "";
+        if (headlineText != null)
+            headlineText.text = proj.Complete ? "<color=" + Good + ">READY TO LAUNCH</color>"
+                                              : "FIX YOUR SHIP  <color=" + Gold + ">" + proj.Installed + "/" + proj.Count + "</color>";
+        int rows = lines != null ? lines.Length : 0;
+        for (int i = 0; i < rows; i++)
+        {
+            if (i >= proj.Count) { Line(i, null); continue; }
+            var p = proj.parts[i];
+            string state = p.installed ? "<color=" + Good + ">INSTALLED</color>"
+                         : proj.Carrying(i) ? "<color=" + Gold + ">READY TO INSTALL</color>"
+                         : "<color=" + Bad + ">MISSING</color>";
+            Line(i, (i + 1) + ". " + p.name + "  " + state);
+        }
+        if (crystalChip != null && crystalChip.activeSelf) crystalChip.SetActive(false);
+        if (buttonImage != null && canSprite != null) buttonImage.sprite = canSprite;
+        if (buttonLabel != null) buttonLabel.text = proj.Complete ? "DONE" : proj.CanInstall ? "INSTALL" : "OK";
+        if (button != null) button.interactable = !proj.Complete;
+    }
+
     void Line(int i, string text)
     {
         if (lines == null || i >= lines.Length || lines[i] == null) return;
@@ -156,6 +189,20 @@ public class ShipPanel : MonoBehaviour
     {
         var s = shown;
         if (s == null || s.repaired) return;
+        var proj = ShipProject.Instance;
+        if (proj != null)
+        {
+            if (proj.CanInstall)
+            {
+                if (proj.InstallCarried()) { punch = 1f; signature = int.MinValue; }
+                return;
+            }
+            dismissed = true;
+            shown = null;
+            panel.gameObject.SetActive(false);
+            Acknowledged?.Invoke();
+            return;
+        }
         if (s.CanRepair)
         {
             if (s.TryRepair())

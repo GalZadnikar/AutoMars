@@ -15,6 +15,14 @@ MonoBehaviour:
   groundA: {r: 0.3, g: 0.22, b: 0.21, a: 1}
   groundB: {r: 0.25, g: 0.185, b: 0.18, a: 1}
   rock: {r: 0.17, g: 0.13, b: 0.12, a: 1}
+  cliffSide: {r: 0.42, g: 0.3, b: 0.36, a: 1}
+  cliffTop: {r: 0.74, g: 0.62, b: 0.64, a: 1}
   hueShift: 0
   saturation: 1
   brightness: 1
+  smoothness: 0
+  hills: 0.55
+  hillScale: 0.16
+  hillStretch: 1
+  hillAngle: 30
+  hillCrest: 0.3

@@ -125,7 +125,8 @@ public class TutorialHand : MonoBehaviour
         text.fontStyle = font != null && font.name.StartsWith("Lilita") ? FontStyles.Normal : FontStyles.Bold;
         text.alignment = TextAlignmentOptions.Center;
         text.raycastTarget = false;
-        text.text = label;
+        // desktop web (landscape, keyboard): the keys work too, see JoystickPlayerController
+        text.text = !Application.isMobilePlatform && Screen.width > Screen.height ? "WASD OR DRAG TO MOVE" : label;
     }
 
     void OnDestroy() { if (Instance == this) Instance = null; }
