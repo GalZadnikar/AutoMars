@@ -6,9 +6,9 @@ using UnityEngine;
 [CustomEditor(typeof(GroundPaint))]
 public class GroundPaintEditor : Editor
 {
-    static bool painting;
-    static int brush = 2;        // brush radius in cells
-    static int selected = 1;     // 0 = nothing (hole), n = areas[n - 1]
+    public static bool painting;      // public: the Level Kit palette switches the brush on and picks the area
+    public static int brush = 2;        // brush radius in cells
+    public static int selected = 1;     // 0 = nothing (hole), n = areas[n - 1]
     bool stroke, changed;
 
     void OnEnable() { Undo.undoRedoPerformed += OnUndo; }

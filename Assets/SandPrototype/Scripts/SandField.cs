@@ -369,6 +369,7 @@ void MarkHiddenSand()
             float edge = (ex < R && ez < R) ? R - new Vector2(R - ex, R - ez).magnitude : Mathf.Min(ex, ez);
             float wob = Mathf.PerlinNoise(wx * 0.18f + o2, wz * 0.18f + o3) * edgeWobble;
             float a = Mathf.Clamp01((edge - wob - cellSize) / 0.6f);
+            if (SandHole.All.Count > 0) a *= SandHole.Keep(wx, wz);   // no sand inside a Sand Hole circle
             amount[i] = a;
             total += a;
         }

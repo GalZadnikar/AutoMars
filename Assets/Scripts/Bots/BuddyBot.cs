@@ -1,0 +1,268 @@
+using UnityEngine;
+
+/// BUDDY - the player's companion robot (prototype, in the spirit of the helper drone you get when you play
+/// Deep Rock Galactic alone). It hovers at the player's shoulder and helps with whatever is nearby:
+///   1. an enemy in range: it shoots it;
+///   2. a rock / chest (MeleeTarget) near the player: it flies over and cuts it with a beam (the loot pops out as usual);
+///   3. sand near the player: it blows it away, the sand goes to the player's counter.
+/// Otherwise it follows. It can't be hurt. Everything is a slider, and each job can be switched off.
+public class BuddyBot : MonoBehaviour
+{
+    public static BuddyBot Instance { get; private set; }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { Instance = null; }
+
+    public enum Job { Follow, Fight, Mine, Dig }
+
+    [Header("Follow")]
+    [Tooltip("Found automatically")]
+    public Transform player;
+    [Tooltip("Where it floats, in the player's own space (right, up, forward)")]
+    public Vector3 shoulder = new Vector3(1.3f, 2.1f, -0.6f);
+    public float moveSpeed = 9f;
+    [Tooltip("Lower = it lags behind more")]
+    public float smoothTime = 0.25f;
+    public float bobHeight = 0.12f;
+    [Tooltip("Further than this from the player: it jumps to him")]
+    public float teleportDistance = 30f;
+
+    [Header("Fight")]
+    public bool fights = true;
+    [Tooltip("Enemies this close to the robot are shot (m)")]
+    public float attackRange = 9f;
+    public float shotsPerSecond = 2f;
+    public ShotSpec shot = new ShotSpec { damage = 3f, speed = 26f, color = new Color(0.4f, 1f, 0.75f), radius = 0.1f };
+
+    [Header("Mine (rocks, chests)")]
+    public bool mines = true;
+    [Tooltip("Only things this close to the player (m)")]
+    public float mineRange = 6f;
+    public float mineDamage = 2f;
+    public float mineHitsPerSecond = 1.6f;
+    [Tooltip("Like a pickaxe level: rocks that need more are left alone")]
+    public int minePower = 1;
+    [Tooltip("It hovers this far from the rock while cutting (m)")]
+    public float mineStandOff = 1.6f;
+
+    [Header("Dig (sand)")]
+    public bool digs = true;
+    [Tooltip("Only sand this close to the player (m)")]
+    public float digRange = 5f;
+    [Tooltip("How fast it clears sand (the player's suction gun is 1.8)")]
+    public float digRate = 0.9f;
+    public float digReach = 2.6f;
+    public int digPower = 1;
+
+    [Header("Look")]
+    [Tooltip("The part that tilts and bobs. Empty = first child")]
+    public Transform model;
+    [Tooltip("Where shots and the beam come from. Empty = the model")]
+    public Transform eye;
+    public Color beamColor = new Color(0.4f, 1f, 0.75f);
+
+    /// What it is doing right now.
+    public Job Current { get; private set; }
+
+    Vector3 vel;
+    float fireT, mineT, scanT, phase, sandBank, puffT;
+    Health enemy;
+    MeleeTarget rock;
+    SandField sand;
+    Vector3 sandPoint;
+    LineRenderer beam;
+    ShotSpec spec;
+
+    void Awake()
+    {
+        Instance = this;
+        if (model == null && transform.childCount > 0) model = transform.GetChild(0);
+        phase = Random.value * 6f;
+        var go = new GameObject("Beam");
+        go.transform.SetParent(transform, false);
+        beam = go.AddComponent<LineRenderer>();
+        beam.useWorldSpace = true;
+        beam.positionCount = 2;
+        beam.material = new Material(Shader.Find("Sprites/Default"));
+        beam.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        beam.enabled = false;
+    }
+
+    void OnDestroy() { if (Instance == this) Instance = null; }
+
+    Vector3 EyePos => eye != null ? eye.position : model != null ? model.position : transform.position;
+
+    void Update()
+    {
+        if (player == null)
+        {
+            var ph = PlayerHealth.Instance;
+            if (ph == null) return;
+            player = ph.transform;
+            transform.position = Home();
+        }
+        float dt = Time.deltaTime;
+
+        // look for work a few times a second
+        scanT -= dt;
+        if (scanT <= 0f) { scanT = 0.2f; Scan(); }
+
+        Vector3 goal = Home();
+        Vector3 lookAt = player.position + player.forward * 4f;
+        bool beamOn = false;
+        Vector3 beamTo = Vector3.zero;
+
+        switch (Current)
+        {
+            case Job.Fight:
+                if (enemy == null || !enemy.Targetable) { Current = Job.Follow; break; }
+                lookAt = enemy.AimPoint;
+                fireT -= dt;
+                if (fireT <= 0f && shotsPerSecond > 0f)
+                {
+                    fireT = 1f / shotsPerSecond;
+                    Projectile.Fire(EyePos, enemy, shot, Team.Player, gameObject);
+                }
+                break;
+
+            case Job.Mine:
+            {
+                if (rock == null || !rock.Alive || Flat(rock.transform.position, player.position) > mineRange + 2f) { rock = null; Current = Job.Follow; break; }
+                Vector3 c = rock.Center;
+                Vector3 side = transform.position - c; side.y = 0f;
+                side = side.sqrMagnitude > 0.01f ? side.normalized : Vector3.right;
+                goal = c + side * (rock.radius + mineStandOff) + Vector3.up * 0.9f;
+                lookAt = c;
+                if (Flat(transform.position, c) <= rock.radius + mineStandOff + 0.8f)
+                {
+                    beamOn = true;
+                    beamTo = rock.HitPoint(EyePos);
+                    mineT -= dt;
+                    if (mineT <= 0f && mineHitsPerSecond > 0f)
+                    {
+                        mineT = 1f / mineHitsPerSecond;
+                        Vector3 dir = c - transform.position; dir.y = 0f;
+                        rock.TakeHit(mineDamage, beamTo, dir.sqrMagnitude > 0.001f ? dir.normalized : Vector3.forward, gameObject);
+                    }
+                }
+                break;
+            }
+
+            case Job.Dig:
+            {
+                if (sand == null || sand.IsCleared || sand.Locked || Flat(sandPoint, player.position) > digRange + 2f || sand.AmountAt(sandPoint) < 0.05f) { sand = null; Current = Job.Follow; break; }
+                Vector3 side = transform.position - sandPoint; side.y = 0f;
+                side = side.sqrMagnitude > 0.01f ? side.normalized : Vector3.right;
+                Vector3 stand = sandPoint + side * 1.4f;
+                stand.y = GroundUtil.Height(stand, player.position.y);
+                goal = stand + Vector3.up * 1.5f;
+                lookAt = sandPoint;
+                if (Flat(transform.position, sandPoint) <= digReach)
+                {
+                    beamOn = true;
+                    beamTo = sandPoint + Vector3.up * 0.3f;
+                    float vol = sand.Suck(stand, -side, digReach, 45f, digRate, dt, out float mats, digPower);
+                    sandBank += mats;
+                    if (sandBank >= 1f && Economy.Instance != null)
+                    {
+                        int whole = Mathf.FloorToInt(sandBank);
+                        sandBank -= whole;
+                        Economy.Instance.Add(ResourceKind.Sand, whole);
+                    }
+                    puffT -= dt;
+                    if (vol > 0f && puffT <= 0f) { puffT = 0.25f; CombatFX.SandDig(beamTo, side, sand.ParticleColor, 0.8f); }
+                }
+                break;
+            }
+        }
+
+        // fly
+        float far = Vector3.Distance(transform.position, player.position);
+        if (far > teleportDistance) { transform.position = Home(); vel = Vector3.zero; }
+        float floor = GroundUtil.Height(goal, goal.y - 2f) + 0.8f;
+        if (goal.y < floor) goal.y = floor;
+        goal.y += Mathf.Sin(Time.time * 2.2f + phase) * bobHeight;
+        transform.position = Vector3.SmoothDamp(transform.position, goal, ref vel, smoothTime, moveSpeed);
+
+        // face what it works on, lean into the move
+        Vector3 to = lookAt - transform.position; to.y = 0f;
+        if (to.sqrMagnitude > 0.01f) transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(to), 8f * dt);
+        if (model != null)
+        {
+            Vector3 lv = transform.InverseTransformDirection(vel);
+            model.localRotation = Quaternion.Slerp(model.localRotation, Quaternion.Euler(Mathf.Clamp(lv.z * 3f, -22f, 22f), 0f, Mathf.Clamp(-lv.x * 3f, -22f, 22f)), 8f * dt);
+        }
+
+        beam.enabled = beamOn;
+        if (beamOn)
+        {
+            float w = 0.06f + 0.04f * Mathf.Sin(Time.time * 40f);
+            beam.startWidth = w; beam.endWidth = w * 0.5f;
+            Color c = beamColor; c.a = 0.9f;
+            beam.startColor = c; beam.endColor = Color.Lerp(c, Color.white, 0.5f);
+            beam.SetPosition(0, EyePos);
+            beam.SetPosition(1, beamTo);
+        }
+    }
+
+    Vector3 Home()
+    {
+        Vector3 p = player.position + player.right * shoulder.x + Vector3.up * shoulder.y + player.forward * shoulder.z;
+        return p;
+    }
+
+    /// Picks the job: an enemy first, then a rock, then sand.
+    void Scan()
+    {
+        if (PlayerHealth.KnockedOut || UIState.Cinematic) { Current = Job.Follow; return; }
+
+        if (fights)
+        {
+            var e = Targeting.FindNearest(Team.Enemy, transform.position, attackRange, h => h.GetComponent<MeleeTarget>() == null || !h.GetComponent<MeleeTarget>().breakOnDeath);
+            if (e != null) { enemy = e; Current = Job.Fight; return; }
+        }
+        enemy = null;
+
+        if (mines)
+        {
+            if (rock == null || !rock.Alive)
+            {
+                rock = null;
+                float best = mineRange;
+                var all = MeleeTarget.All;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    var t = all[i];
+                    if (t == null || !t.Alive || !t.breakOnDeath || t.TooHardFor(minePower)) continue;
+                    if (SandField.BlockedAt(t.transform.position + (player.position - t.transform.position).normalized * (t.radius + 0.35f))) continue;   // still buried
+                    float d = Flat(t.transform.position, player.position) - t.radius;
+                    if (d < best) { best = d; rock = t; }
+                }
+            }
+            if (rock != null) { Current = Job.Mine; return; }
+        }
+
+        if (digs)
+        {
+            if (sand == null || sand.AmountAt(sandPoint) < 0.05f)
+            {
+                sand = null;
+                float best = float.MaxValue;
+                // probe rings around the player for the nearest sand worth taking
+                for (float r = 1f; r <= digRange && sand == null; r += 1f)
+                    for (int k = 0; k < 12; k++)
+                    {
+                        float a = k * Mathf.PI / 6f;
+                        Vector3 p = player.position + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * r;
+                        if (!SandField.TryGetSurface(p, out float y, out float amt, out var f) || amt < 0.3f || f.Locked || f.hardness > digPower) continue;
+                        float d = Flat(p, transform.position);
+                        if (d < best) { best = d; sand = f; sandPoint = new Vector3(p.x, y, p.z); }
+                    }
+            }
+            if (sand != null) { Current = Job.Dig; return; }
+        }
+        Current = Job.Follow;
+    }
+
+    static float Flat(Vector3 a, Vector3 b) { a.y = b.y = 0f; return Vector3.Distance(a, b); }
+}

@@ -36,10 +36,11 @@ public class MeleeTarget : MonoBehaviour
     [Tooltip("Pickaxe level needed to damage this (0 or 1 = any pickaxe). A weaker pickaxe bounces off: no damage, and a 'LVL n NEEDED' tag pops up")]
     public int requiredLevel;
 
-    
-[Header("Reward")]
-    [Tooltip("Stone the player gets when this breaks (0 = nothing)")]
+    [Header("Reward")]
+    [Tooltip("Stone this gives in total (0 = nothing)")]
     public int stoneYield;
+    [Tooltip("On = the stone pops out as pieces: some at HP points while it is being hit, most when it breaks, and they fly to the player (a LootDrop is added by itself; put one on by hand to change the numbers or to give coins / gems too). Off = the stone is simply added the moment it breaks")]
+    public bool dropAsPieces = true;
 
     [Header("Break")]
     [Tooltip("Off = it doesn't shatter and vanish at 0 HP: another script on the object plays the death (enemies)")]
@@ -63,7 +64,7 @@ public class MeleeTarget : MonoBehaviour
     bool[] hadBlock;
     Vector3 baseScale, punchDir;
     Quaternion baseRot;
-    bool flashing, punching, broken, barWasShown;
+    bool flashing, punching, broken, barWasShown, stoneAsLoot;
     float flashT, punchAge, respawnT, punchMul = 1f;
 
     void Awake()
@@ -92,6 +93,15 @@ public class MeleeTarget : MonoBehaviour
             savedBlocks[i] = new MaterialPropertyBlock();
         }
         hp.OnDied += Break;
+
+        // the stone comes out as loot pieces (LootDrop), not as a number at the end
+        if (stoneYield > 0 && dropAsPieces && breakOnDeath)
+        {
+            var loot = GetComponent<LootDrop>();
+            if (loot == null) loot = gameObject.AddComponent<LootDrop>();
+            loot.AddRuntime(ResourceKind.Stone, stoneYield, true);
+            stoneAsLoot = true;
+        }
     }
 
     void OnEnable() { if (!All.Contains(this)) All.Add(this); }
@@ -179,7 +189,7 @@ public void Deflect(Vector3 point, Vector3 dir, Sprite toolIcon)
         SetFlash(false);
         ResetPose();
         CombatFX.Shatter(Center, breakFXSize, debrisColor);
-        if (stoneYield > 0 && Economy.Instance != null) Economy.Instance.Add(ResourceKind.Stone, stoneYield);
+        if (stoneYield > 0 && !stoneAsLoot && Economy.Instance != null) Economy.Instance.Add(ResourceKind.Stone, stoneYield);
         barWasShown = hp.showBar;
         hp.showBar = false;
         SetShown(false);

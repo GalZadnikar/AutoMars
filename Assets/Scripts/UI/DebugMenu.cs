@@ -222,6 +222,19 @@ public class DebugMenu : MonoBehaviour
         Btn("ALL MAX", g, () => SetAllLevels(true));
         Btn("ALL LV 1", g, () => SetAllLevels(false), Danger);
 
+        // something to smash right in front of the player (loot pops out at HP points, the rest when it breaks)
+        g = Section(p, "LOOT DROP TESTS");
+        Btn("ROCK AHEAD", g, () => SpawnRock(0));
+        Btn("CHEST AHEAD", g, SpawnChest);
+
+        // the missions nearest to the player (pump with its pipeline, TNT rock)
+        g = Section(p, "MISSIONS (NEAREST)");
+        Btn("PUMP: BUILD PIPE", g, () => { var m = PumpMission.Nearest(PlayerPos()); if (m != null) m.BuildAll(); });
+        Btn("PUMP: BREAK A PIPE", g, () => { var m = PumpMission.Nearest(PlayerPos()); if (m != null) m.BreakOne(); }, Danger);
+        Btn("PUMP: RESET", g, () => { var m = PumpMission.Nearest(PlayerPos()); if (m != null) m.ResetMission(); });
+        Btn("TNT: PLACE CHARGE", g, () => { var m = TntRock.Nearest(PlayerPos()); if (m != null) m.ChargeNow(); });
+        Btn("TNT: RESET", g, () => { var m = TntRock.Nearest(PlayerPos()); if (m != null) m.ResetMission(); });
+
         // rocks / sand above the tool's level (the "LVL n NEEDED" bounce)
         g = Section(p, "TOO-HARD TESTS");
         Btn("ROCK LV 3 AHEAD", g, () => SpawnRock(3));
@@ -406,6 +419,8 @@ public class DebugMenu : MonoBehaviour
         return best;
     }
 
+    static Vector3 PlayerPos() { var ph = PlayerHealth.Instance; return ph != null ? ph.transform.position : Vector3.zero; }
+
     static Vector3 Ahead(Transform p, float dist)
     {
         Vector3 fwd = p.forward; fwd.y = 0f;
@@ -431,6 +446,20 @@ public class DebugMenu : MonoBehaviour
         go.SetActive(true);
         go.GetComponent<MeleeTarget>().requiredLevel = level;
         GameToast.Show("ROCK LV " + level + " AHEAD", new Color(0.85f, 0.8f, 0.7f));
+    }
+
+    /// A loot chest (Resources/World/Loot Chest) right in front of the player.
+    static void SpawnChest()
+    {
+        var p = PlayerT();
+        if (p == null) return;
+        var prefab = Resources.Load<GameObject>("World/Loot Chest");
+        if (prefab == null) { GameToast.Show("NO CHEST PREFAB (Tools > AutoMars > Loot > Build Chest Prefab)", new Color(1f, 0.6f, 0.25f)); return; }
+        Vector3 pos = Ahead(p, 1.7f);
+        pos.y = GroundUtil.Height(pos, p.position.y);
+        var go = Instantiate(prefab, pos, Quaternion.Euler(0f, p.eulerAngles.y + 180f, 0f));
+        go.name = "Debug Chest";
+        GameToast.Show("CHEST AHEAD", new Color(1f, 0.82f, 0.3f));
     }
 
     static MeleeTarget NearestRock()
