@@ -84,7 +84,7 @@ public class PipeRider : MonoBehaviour
     {
         float dt = Time.deltaTime;
         cooldown -= dt;
-        bool blocked = UIState.ModalOpen || UIState.BuildMode || UIState.Cinematic || PlayerHealth.KnockedOut;
+        bool blocked = UIState.ModalOpen || UIState.BuildMode || UIState.Cinematic || PlayerHealth.KnockedOut || Monowheel.Riding;
 
         switch (mode)
         {

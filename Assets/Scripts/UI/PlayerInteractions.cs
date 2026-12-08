@@ -39,7 +39,7 @@ public class PlayerInteractions : MonoBehaviour
 
     void Update()
     {
-        if (UIState.ModalOpen || UIState.BuildMode) { HideAll(); return; }
+        if (UIState.ModalOpen || UIState.BuildMode || Monowheel.Riding) { HideAll(); return; }   // no building buttons from a monowheel
 
         // nearest factory whose zone we're standing in (there can be several)
         BotFactory f = null;

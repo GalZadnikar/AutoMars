@@ -86,8 +86,8 @@ public class PlayerCarrier : MonoBehaviour
             currentHome = home;
         }
 
-        // --- act ---
-        if (timer <= 0f)
+        // --- act --- (not from a monowheel: get off to pick up or unload)
+        if (timer <= 0f && !Monowheel.Riding)
         {
             if (home != null && stack.Count > 0) { Deposit(home); timer = depositInterval; }
             else if (pile != null && !IsFull && pile.TryTake(out var from)) { Pickup(from); timer = pickupInterval; }

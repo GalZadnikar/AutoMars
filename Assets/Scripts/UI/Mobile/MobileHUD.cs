@@ -112,7 +112,7 @@ public class MobileHUD : MonoBehaviour
         UpdateCovered();
     }
 
-    float coveredK;
+    float coveredK, rideK;
 
     /// The tool cards and the weapon slots fade out while the outpost panel covers the bottom of the screen.
     void UpdateCovered()
@@ -121,11 +121,13 @@ public class MobileHUD : MonoBehaviour
         var op = OutpostPanel.Instance;
         bool covered = op != null && op.Covering;
         coveredK = Mathf.MoveTowards(coveredK, covered ? 1f : 0f, Time.unscaledDeltaTime * 8f);
+        // riding a monowheel: no tools, the cards and weapon slots go pale
+        rideK = Mathf.MoveTowards(rideK, Monowheel.Riding ? 1f : 0f, Time.unscaledDeltaTime * 6f);
         foreach (var g in underOutpostPanel)
         {
             if (g == null) continue;
-            g.alpha = 1f - coveredK;
-            g.blocksRaycasts = coveredK < 0.5f;
+            g.alpha = (1f - coveredK) * (1f - 0.65f * rideK);
+            g.blocksRaycasts = coveredK < 0.5f && rideK < 0.5f;
         }
     }
 

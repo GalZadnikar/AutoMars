@@ -32,7 +32,7 @@ public class SandBlocker : MonoBehaviour
 
     void LateUpdate()
     {
-        if (player == null || SandField.All.Count == 0) return;
+        if (player == null || SandField.All.Count == 0 || Monowheel.Riding) return;   // the monowheel stops at deep sand itself
         Vector3 now = player.position;
         Vector3 delta = now - prev; delta.y = 0f;
         if (delta.sqrMagnitude < 1e-8f || !Blocked(now)) return;

@@ -54,6 +54,8 @@ public class PlayerTools : MonoBehaviour
     PlayerMelee melee;
     PlayerShovel shovel;
     float hold, sinceSwitch = 99f;
+    PlayerTool beforeRide;
+    bool stowed;
 
     void Awake()
     {
@@ -128,6 +130,19 @@ public class PlayerTools : MonoBehaviour
     void Update()
     {
         sinceSwitch += Time.deltaTime;
+        // in a monowheel: empty hands (no digging, mining or shooting) until he gets off
+        if (Monowheel.Riding)
+        {
+            if (!stowed) { stowed = true; beforeRide = tool; }
+            Set(PlayerTool.None);
+            Apply();
+            return;
+        }
+        if (stowed)
+        {
+            stowed = false;
+            if (!autoSwitch && Has(beforeRide)) Set(beforeRide);   // a tool picked by hand comes back; auto switching picks by itself
+        }
         if (autoSwitch)
         {
             if (!Has(tool) || (tool == PlayerTool.None && Fallback() != PlayerTool.None)) Set(Fallback());

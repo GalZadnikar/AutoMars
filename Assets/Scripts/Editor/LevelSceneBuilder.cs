@@ -357,6 +357,7 @@ public static class LevelSceneBuilder
 
         AddMissions(kit, start);
         EnemyBossBuilder.AddArena(kit);   // BOSS ARENA north of the stations
+        MonowheelBuilder.AddTo(kit);       // four monowheels parked east of the start
 
         if (soft != null) soft.Build();
         if (tough != null) tough.Build();

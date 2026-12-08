@@ -191,7 +191,7 @@ public class WeaponPickup : MonoBehaviour
             }
             return;
         }
-        if (dist > pickupRadius || UIState.ModalOpen || UIState.BuildMode || PlayerHealth.KnockedOut || EnemyLeech.PlayerHeld) return;
+        if (dist > pickupRadius || UIState.ModalOpen || UIState.BuildMode || PlayerHealth.KnockedOut || EnemyLeech.PlayerHeld || Monowheel.Riding) return;
         Take(pw);
     }
 

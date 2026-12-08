@@ -96,9 +96,10 @@ public class JoystickPlayerController : MonoBehaviour
     void Update()
     {
         Vector2 input = ReadInput();
-        if (EnemyLeech.PlayerHeld || PipeRider.Riding)
+        if (EnemyLeech.PlayerHeld || PipeRider.Riding || Monowheel.Riding)
         {
-            // a leech holds (and moves) the player, or he rides a pipe (PipeRider moves him); the CharacterController is off meanwhile
+            // a leech holds (and moves) the player, or he rides a pipe (PipeRider moves him) or a monowheel (Monowheel
+            // drives it with this joystick and carries him); the CharacterController is off meanwhile
             verticalVelocity = 0f;
             if (anim != null) anim.SetInteger(AnimationPar, 0);
             return;

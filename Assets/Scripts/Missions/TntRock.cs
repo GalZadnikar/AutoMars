@@ -297,7 +297,7 @@ public class TntRock : MonoBehaviour
                     detLabel.transform.position = detonator.position + Vector3.up * 2.3f;
                     detLabel.color = Color.Lerp(color, Color.white, 0.4f + 0.4f * pulse);
                 }
-                if (dist <= connectRange && !UIState.ModalOpen && !UIState.Cinematic && !PlayerHealth.KnockedOut && !PipeRider.Riding)
+                if (dist <= connectRange && !UIState.ModalOpen && !UIState.Cinematic && !PlayerHealth.KnockedOut && !PipeRider.Riding && !Monowheel.Riding)
                     StartCoroutine(Detonate());
                 break;
 

@@ -233,7 +233,7 @@ public class PayRing : MonoBehaviour
         float dt = Time.deltaTime;
         Vector3 c = transform.position;
         Vector3 d = player.position - c; d.y = 0f;
-        bool blocked = UIState.ModalOpen || UIState.Cinematic || PlayerHealth.KnockedOut || PipeRider.Riding;
+        bool blocked = UIState.ModalOpen || UIState.Cinematic || PlayerHealth.KnockedOut || PipeRider.Riding || Monowheel.Riding;
         bool inside = !blocked && d.magnitude <= radius;
         PlayerInside = inside;
 
