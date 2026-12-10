@@ -7,6 +7,8 @@ using UnityEngine;
 /// New objects are sorted into child groups of this object, so the hierarchy stays tidy.
 public class LevelKit : MonoBehaviour
 {
+    [Tooltip("On = the palette shows only the basics for a first block-out: stone, spider, chest, base, forge (pickaxe), dig shop (shovel), wall block, and the ground / wall / sand brushes. Off = everything")]
+    public bool starter = true;
     [Tooltip("New objects are snapped to the ground when they are placed")]
     public bool snapToGround = true;
     [Tooltip("Hold Shift while clicking to keep placing the same thing")]

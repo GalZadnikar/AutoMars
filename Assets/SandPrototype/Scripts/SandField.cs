@@ -28,6 +28,22 @@ public class SandField : MonoBehaviour
     public float edgeWobble = 1.5f;
     public int seed = 3;
 
+    [Header("Painted shape (Level Kit > Paint sand)")]
+    [Tooltip("On = the sand lies only where it was painted with the Level Kit sand brush, and Size follows the painting by itself. Off = the whole Size rectangle is sand")]
+    public bool painted;
+    [Tooltip("Size of one painted cell (m)")]
+    public float paintCell = 1f;
+    [Tooltip("Painted fields: materials per square metre of sand. Above 0 = Materials Total is worked out from the painted area. 0 = Materials Total is used as typed")]
+    public float rewardPerSquareMetre = 0f;
+    [SerializeField, HideInInspector] int paintW, paintH;
+    [SerializeField, HideInInspector] float paintCellBuilt;
+    [SerializeField, HideInInspector] byte[] paintCells;   // 1 = sand here; row by row, from the field's -x, -z corner
+    float[] paintSD;                                        // per cell: metres to the painted outline (positive inside)
+    Vector2 paintCentre;                                    // the thickest spot of the painting (the label goes there)
+    /// The sand brush sets this during a stroke: the mesh is rebuilt once, when the mouse is released.
+    [System.NonSerialized] public bool holdBuild;
+    public const int MaxPaintCells = 80;
+
     [Header("Walking")]
     [Tooltip("The player can't walk where there is more sand than this (0-1)")]
     [Range(0.05f, 1f)] public float blockAmount = 0.3f;
@@ -135,7 +151,7 @@ public class SandField : MonoBehaviour
     void Update()
     {
         // moved or turned in the editor: rebuild at the new spot
-        if (!Application.isPlaying && (transform.position != builtAt || Quaternion.Angle(YawOf(transform), builtRot) > 0.01f)) Build();
+        if (!Application.isPlaying && !holdBuild && (transform.position != builtAt || Quaternion.Angle(YawOf(transform), builtRot) > 0.01f)) Build();
     }
 
 void LateUpdate()
@@ -259,7 +275,8 @@ void MarkHiddenSand()
         if (label == null || groundY == null) return;
         float gMax = float.MinValue;
         foreach (var gy in groundY) gMax = Mathf.Max(gMax, gy);
-        label.transform.localPosition = new Vector3(0f, gMax + sandHeight + bumpHeight + labelHeight, 0f);
+        Vector2 at = painted ? paintCentre : Vector2.zero;
+        label.transform.localPosition = new Vector3(at.x, gMax + sandHeight + bumpHeight + labelHeight, at.y);
         if (labelBaseScale == Vector3.zero) labelBaseScale = label.transform.localScale;
     }
 
@@ -338,6 +355,7 @@ void MarkHiddenSand()
     public void Build()
     {
         cellSize = Mathf.Max(0.05f, cellSize);
+        if (painted) { EnsurePaint(); ComputePaintSD(); }
         nx = Mathf.Clamp(Mathf.RoundToInt(size.x / cellSize) + 1, 2, 250);
         nz = Mathf.Clamp(Mathf.RoundToInt(size.y / cellSize) + 1, 2, 250);
         sx = size.x / (nx - 1);
@@ -369,6 +387,8 @@ void MarkHiddenSand()
             float edge = (ex < R && ez < R) ? R - new Vector2(R - ex, R - ez).magnitude : Mathf.Min(ex, ez);
             float wob = Mathf.PerlinNoise(wx * 0.18f + o2, wz * 0.18f + o3) * edgeWobble;
             float a = Mathf.Clamp01((edge - wob - cellSize) / 0.6f);
+            // painted: the outline is the painting (wobbling in and out a little), not the rectangle
+            if (painted) a = Mathf.Clamp01((PaintSD(o.x + x * sx, o.y + z * sz) + 0.15f + (wob / Mathf.Max(0.001f, edgeWobble) - 0.5f) * Mathf.Min(edgeWobble, 0.6f)) / 0.6f);
             if (SandHole.All.Count > 0) a *= SandHole.Keep(wx, wz);   // no sand inside a Sand Hole circle
             amount[i] = a;
             total += a;
@@ -377,12 +397,211 @@ void MarkHiddenSand()
         hidden = new bool[amount.Length];
         if (ignoreHiddenSand) MarkHiddenSand();
         initialTotal = total;
+        if (painted && rewardPerSquareMetre > 0f) materialsTotal = Mathf.Max(1, Mathf.RoundToInt(initialTotal * sx * sz * rewardPerSquareMetre));
         cleared = false;
         fadeFrom = null;
         BuildMesh();
         PlaceLabel();
         shownPct = -1;
         UpdateLabel(true);
+    }
+
+    // ------------------------------------------------------------------ painted shape
+
+    Vector3 LocalNow(Vector3 world) => Quaternion.Inverse(YawOf(transform)) * (world - transform.position);
+
+    public int PaintW => paintW;
+    public int PaintH => paintH;
+    public bool PaintAt(int x, int z) => paintCells != null && x >= 0 && z >= 0 && x < paintW && z < paintH && paintCells[z * paintW + x] != 0;
+    /// World position of a point of the paint grid (in cells from the -x, -z corner), at the object's height.
+    public Vector3 PaintPoint(float cx, float cz) =>
+        transform.position + YawOf(transform) * new Vector3(-paintW * paintCell * 0.5f + cx * paintCell, 0f, -paintH * paintCell * 0.5f + cz * paintCell);
+
+    /// Makes sure the paint grid is there and fits Size. A field that was a plain rectangle becomes a fully painted one.
+    public void EnsurePaint()
+    {
+        paintCell = Mathf.Max(0.25f, paintCell);
+        if (paintCells != null && paintW > 0 && paintH > 0 && paintCells.Length == paintW * paintH)
+        {
+            if (Mathf.Approximately(paintCellBuilt, paintCell) && Mathf.Abs(size.x - paintW * paintCell) < 0.01f && Mathf.Abs(size.y - paintH * paintCell) < 0.01f) return;
+            // Size or the cell size was changed by hand: keep the painting where it is, on a grid that fits the new numbers
+            int ow = paintW, oh = paintH; float oc = paintCellBuilt > 0f ? paintCellBuilt : paintCell; var old = paintCells;
+            paintW = Mathf.Clamp(Mathf.RoundToInt(size.x / paintCell), 1, MaxPaintCells);
+            paintH = Mathf.Clamp(Mathf.RoundToInt(size.y / paintCell), 1, MaxPaintCells);
+            paintCells = new byte[paintW * paintH];
+            for (int z = 0; z < paintH; z++)
+            for (int x = 0; x < paintW; x++)
+            {
+                float lx = (x + 0.5f - paintW * 0.5f) * paintCell, lz = (z + 0.5f - paintH * 0.5f) * paintCell;
+                int ox = Mathf.FloorToInt(lx / oc + ow * 0.5f), oz = Mathf.FloorToInt(lz / oc + oh * 0.5f);
+                if (ox >= 0 && oz >= 0 && ox < ow && oz < oh) paintCells[z * paintW + x] = old[oz * ow + ox];
+            }
+        }
+        else
+        {
+            // first time: the whole rectangle is sand, with one empty cell around it for the soft edge
+            paintW = Mathf.Clamp(Mathf.RoundToInt(size.x / paintCell), 1, MaxPaintCells - 2);
+            paintH = Mathf.Clamp(Mathf.RoundToInt(size.y / paintCell), 1, MaxPaintCells - 2);
+            paintCells = new byte[paintW * paintH];
+            for (int i = 0; i < paintCells.Length; i++) paintCells[i] = 1;
+            paintCellBuilt = paintCell;
+            size = new Vector2(paintW, paintH) * paintCell;
+            ResizePaint(1, 1, 1, 1);
+        }
+        paintCellBuilt = paintCell;
+        size = new Vector2(paintW, paintH) * paintCell;
+    }
+
+    /// Starts an empty painting (the sand brush calls this on a field it has just made).
+    public void StartEmptyPaint(int cellsX, int cellsZ)
+    {
+        painted = true;
+        paintCell = Mathf.Max(0.25f, paintCell);
+        paintW = Mathf.Clamp(cellsX, 1, MaxPaintCells); paintH = Mathf.Clamp(cellsZ, 1, MaxPaintCells);
+        paintCells = new byte[paintW * paintH];
+        paintCellBuilt = paintCell;
+        size = new Vector2(paintW, paintH) * paintCell;
+    }
+
+    /// Adds (or with negative numbers removes) rows of cells on each side. The painting stays where it is in the world.
+    void ResizePaint(int left, int right, int down, int up)
+    {
+        int nw = paintW + left + right, nh = paintH + down + up;
+        if (nw < 1 || nh < 1) return;
+        var nc = new byte[nw * nh];
+        for (int z = 0; z < nh; z++)
+        for (int x = 0; x < nw; x++)
+        {
+            int ox = x - left, oz = z - down;
+            if (ox >= 0 && oz >= 0 && ox < paintW && oz < paintH) nc[z * nw + x] = paintCells[oz * paintW + ox];
+        }
+        paintCells = nc; paintW = nw; paintH = nh;
+        size = new Vector2(nw, nh) * paintCell;
+        transform.position += YawOf(transform) * new Vector3((right - left) * paintCell * 0.5f, 0f, (up - down) * paintCell * 0.5f);
+    }
+
+    /// Is there painted sand within 'reach' metres of this point? (A plain rectangle field: the rectangle.)
+    public bool PaintNear(Vector3 world, float reach)
+    {
+        Vector3 l = LocalNow(world);
+        if (!painted || paintCells == null || paintCells.Length != paintW * paintH)
+            return Mathf.Abs(l.x) <= size.x * 0.5f + reach && Mathf.Abs(l.z) <= size.y * 0.5f + reach;
+        float pc = paintCell, hx = paintW * pc * 0.5f, hz = paintH * pc * 0.5f;
+        int x0 = Mathf.Max(0, Mathf.FloorToInt((l.x - reach + hx) / pc)), x1 = Mathf.Min(paintW - 1, Mathf.FloorToInt((l.x + reach + hx) / pc));
+        int z0 = Mathf.Max(0, Mathf.FloorToInt((l.z - reach + hz) / pc)), z1 = Mathf.Min(paintH - 1, Mathf.FloorToInt((l.z + reach + hz) / pc));
+        for (int z = z0; z <= z1; z++)
+        for (int x = x0; x <= x1; x++)
+        {
+            if (paintCells[z * paintW + x] == 0) continue;
+            float dx = Mathf.Max(0f, Mathf.Abs(l.x - (-hx + (x + 0.5f) * pc)) - pc * 0.5f), dz = Mathf.Max(0f, Mathf.Abs(l.z - (-hz + (z + 0.5f) * pc)) - pc * 0.5f);
+            if (dx * dx + dz * dz <= reach * reach) return true;
+        }
+        return false;
+    }
+
+    /// The sand brush: adds or removes sand in a circle. The field grows by itself when the brush goes past its border.
+    /// True when a cell changed. Call Build() when the stroke is done (and TrimPaint() to cut off the empty rest).
+    public bool PaintCircle(Vector3 world, float radius, bool add)
+    {
+        painted = true;
+        EnsurePaint();
+        float pc = paintCell;
+        Vector3 l = LocalNow(world);
+        if (add)
+        {
+            float hx0 = paintW * pc * 0.5f, hz0 = paintH * pc * 0.5f;
+            int gl = Mathf.Max(0, Mathf.CeilToInt((-hx0 - (l.x - radius - pc)) / pc)), gr = Mathf.Max(0, Mathf.CeilToInt((l.x + radius + pc - hx0) / pc));
+            int gd = Mathf.Max(0, Mathf.CeilToInt((-hz0 - (l.z - radius - pc)) / pc)), gu = Mathf.Max(0, Mathf.CeilToInt((l.z + radius + pc - hz0) / pc));
+            while (paintW + gl + gr > MaxPaintCells && gl + gr > 0) { if (gl >= gr) gl--; else gr--; }   // as big as a field gets
+            while (paintH + gd + gu > MaxPaintCells && gd + gu > 0) { if (gd >= gu) gd--; else gu--; }
+            if (gl + gr + gd + gu > 0) { ResizePaint(gl, gr, gd, gu); l = LocalNow(world); }
+        }
+        float hx = paintW * pc * 0.5f, hz = paintH * pc * 0.5f;
+        int edge = add ? 1 : 0;   // the outer ring stays empty: room for the soft edge of the sand
+        int x0 = Mathf.Max(edge, Mathf.FloorToInt((l.x - radius + hx) / pc)), x1 = Mathf.Min(paintW - 1 - edge, Mathf.FloorToInt((l.x + radius + hx) / pc));
+        int z0 = Mathf.Max(edge, Mathf.FloorToInt((l.z - radius + hz) / pc)), z1 = Mathf.Min(paintH - 1 - edge, Mathf.FloorToInt((l.z + radius + hz) / pc));
+        int ownX = Mathf.FloorToInt((l.x + hx) / pc), ownZ = Mathf.FloorToInt((l.z + hz) / pc);   // the cell under the brush always counts
+        byte value = add ? (byte)1 : (byte)0;
+        bool changed = false;
+        for (int z = z0; z <= z1; z++)
+        for (int x = x0; x <= x1; x++)
+        {
+            float dx = -hx + (x + 0.5f) * pc - l.x, dz = -hz + (z + 0.5f) * pc - l.z;
+            if (dx * dx + dz * dz > radius * radius && !(x == ownX && z == ownZ)) continue;
+            int i = z * paintW + x;
+            if (paintCells[i] == value) continue;
+            paintCells[i] = value; changed = true;
+        }
+        return changed;
+    }
+
+    /// Cuts the empty rows off the painting (one empty cell stays all round). False = nothing is painted any more.
+    public bool TrimPaint()
+    {
+        if (!painted || paintCells == null) return true;
+        int minX = int.MaxValue, maxX = -1, minZ = int.MaxValue, maxZ = -1;
+        for (int z = 0; z < paintH; z++)
+        for (int x = 0; x < paintW; x++)
+        {
+            if (paintCells[z * paintW + x] == 0) continue;
+            minX = Mathf.Min(minX, x); maxX = Mathf.Max(maxX, x); minZ = Mathf.Min(minZ, z); maxZ = Mathf.Max(maxZ, z);
+        }
+        if (maxX < 0) return false;
+        int l = 1 - minX, r = 1 - (paintW - 1 - maxX), d = 1 - minZ, u = 1 - (paintH - 1 - maxZ);
+        if (l != 0 || r != 0 || d != 0 || u != 0) ResizePaint(l, r, d, u);
+        return true;
+    }
+
+    void ComputePaintSD()
+    {
+        int w = paintW, h = paintH, n = w * h;
+        var din = new float[n]; var dout = new float[n];
+        for (int i = 0; i < n; i++) { bool p = paintCells[i] != 0; din[i] = p ? 1e4f : 0f; dout[i] = p ? 0f : 1e4f; }
+        Sweep(din, w, h, 0f);      // painted cells: how far to the nearest empty one (outside the grid is empty)
+        Sweep(dout, w, h, 1e4f);   // empty cells: how far to the nearest painted one
+        paintSD = new float[n];
+        float best = float.MinValue;
+        paintCentre = Vector2.zero;
+        for (int i = 0; i < n; i++)
+        {
+            paintSD[i] = (paintCells[i] != 0 ? din[i] - 0.5f : -(dout[i] - 0.5f)) * paintCell;
+            if (paintSD[i] > best) { best = paintSD[i]; paintCentre = new Vector2((i % w + 0.5f - w * 0.5f) * paintCell, (i / w + 0.5f - h * 0.5f) * paintCell); }
+        }
+    }
+
+    /// Two-pass distance (in cells) to the nearest cell that holds 0. 'outside' = the value of cells beyond the grid.
+    static void Sweep(float[] d, int w, int h, float outside)
+    {
+        const float D = 1.41421f;
+        float At(int x, int z) => x < 0 || z < 0 || x >= w || z >= h ? outside : d[z * w + x];
+        for (int z = 0; z < h; z++)
+        for (int x = 0; x < w; x++)
+        {
+            float v = d[z * w + x];
+            if (v <= 0f) continue;
+            v = Mathf.Min(v, At(x - 1, z) + 1f); v = Mathf.Min(v, At(x, z - 1) + 1f);
+            v = Mathf.Min(v, At(x - 1, z - 1) + D); v = Mathf.Min(v, At(x + 1, z - 1) + D);
+            d[z * w + x] = v;
+        }
+        for (int z = h - 1; z >= 0; z--)
+        for (int x = w - 1; x >= 0; x--)
+        {
+            float v = d[z * w + x];
+            if (v <= 0f) continue;
+            v = Mathf.Min(v, At(x + 1, z) + 1f); v = Mathf.Min(v, At(x, z + 1) + 1f);
+            v = Mathf.Min(v, At(x + 1, z + 1) + D); v = Mathf.Min(v, At(x - 1, z + 1) + D);
+            d[z * w + x] = v;
+        }
+    }
+
+    /// Metres to the painted outline at a point in the field's own space (positive inside the painting).
+    float PaintSD(float lx, float lz)
+    {
+        int w = paintW, h = paintH;
+        float fx = Mathf.Clamp(lx / paintCell + w * 0.5f - 0.5f, 0f, w - 1), fz = Mathf.Clamp(lz / paintCell + h * 0.5f - 0.5f, 0f, h - 1);
+        int x0 = Mathf.Min((int)fx, w - 1), z0 = Mathf.Min((int)fz, h - 1), x1 = Mathf.Min(x0 + 1, w - 1), z1 = Mathf.Min(z0 + 1, h - 1);
+        float tx = fx - x0, tz = fz - z0;
+        return Mathf.Lerp(Mathf.Lerp(paintSD[z0 * w + x0], paintSD[z0 * w + x1], tx), Mathf.Lerp(paintSD[z1 * w + x0], paintSD[z1 * w + x1], tx), tz);
     }
 
     void SampleGround()

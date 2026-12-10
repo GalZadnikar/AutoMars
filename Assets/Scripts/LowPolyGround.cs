@@ -698,6 +698,9 @@ void Quad(List<int> list, Vector3 lowA, Vector3 lowB, Vector3 upB, Vector3 upA, 
         void Grow(Vector2 seed)
         {
             if (!Probe(seed, out var seedProbe) || Taken(seedProbe.mid, L * 0.55f)) return;
+            // every row of blocks rolls its own dice (from where it starts): a new crater or hill somewhere else
+            // must not reshuffle the walls that are already on the map
+            r = new System.Random((Mathf.RoundToInt(seedProbe.mid.x * 7.3f) * 73856093) ^ (Mathf.RoundToInt(seedProbe.mid.y * 7.3f) * 19349663) ^ this.seed);
             Emit(seedProbe);
             for (int dir = -1; dir <= 1; dir += 2)
             {
@@ -749,7 +752,8 @@ void Quad(List<int> list, Vector3 lowA, Vector3 lowB, Vector3 upB, Vector3 upA, 
         }
 
         if (!crater || !rimBlocks) return;
-        // the cliff around the play area: one deep block per rim piece
+        // the cliff around the play area: one deep block per rim piece (its own dice too, see Grow)
+        r = new System.Random(seed * 23 + 12);
         int rc = rim.Length;
         for (int i = 0; i < rc; i++)
         {
