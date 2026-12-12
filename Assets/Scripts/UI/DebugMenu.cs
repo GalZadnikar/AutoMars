@@ -40,7 +40,7 @@ public class DebugMenu : MonoBehaviour
     public static RectTransform OpenButtonSpot;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { instance = null; HideOpenButton = false; OpenButtonSpot = null; }
+    static void ResetStatics() { instance = null; HideOpenButton = false; OpenButtonSpot = null; ShadowsOn = true; savedShadows.Clear(); }
 
     /// Opens / closes the panel. False when there is no debug menu (release build).
     public static bool Toggle()
@@ -63,6 +63,92 @@ public class DebugMenu : MonoBehaviour
         BuildPanel();
         panel.SetActive(false);
         if (HideOpenButton) openButton.SetActive(false);
+        if (FindFirstObjectByType<LevelKit>() != null) BuildQuickBar();   // level design scenes only
+    }
+
+    // ------------------------------------------------------------------ quick bar (scenes with a Level Kit)
+
+    RectTransform quickBar;
+    Image pipeImg, fogImg;
+    TMP_Text pipeText, fogText;
+    float quickT;
+
+    /// Two always-visible buttons under DEBUG: the pipe (connect / disconnect at the nearest base) and the fog.
+    void BuildQuickBar()
+    {
+        quickBar = NewRect("Quick Bar", transform);
+        quickBar.anchorMin = quickBar.anchorMax = quickBar.pivot = new Vector2(0f, 1f);
+        quickBar.anchoredPosition = new Vector2(24f, -400f);
+        quickBar.sizeDelta = new Vector2(150f, 134f);
+        var pb = Btn("PIPE", quickBar, () =>
+        {
+            if (PipeConnected) DisconnectPipe(); else ConnectPipe();
+            RefreshQuickBar();
+        });
+        var fb = Btn("FOG", quickBar, () =>
+        {
+            var fog = FogOfWar.Instance;
+            if (fog == null) { GameToast.Show("NO FOG IN THE SCENE", Color.white); return; }
+            fog.revealAll = !fog.revealAll;
+            fog.Refresh();
+            RefreshQuickBar();
+        });
+        Place(pb, 0f); Place(fb, -72f);
+        pipeImg = (Image)pb.targetGraphic; pipeText = pb.GetComponentInChildren<TMP_Text>();
+        fogImg = (Image)fb.targetGraphic; fogText = fb.GetComponentInChildren<TMP_Text>();
+        RefreshQuickBar();
+    }
+
+    /// Keeps the quick bar just under the DEBUG button, same width (the button moves into the HUD on some layouts).
+    void FollowOpenButton()
+    {
+        if (quickBar == null || openButton == null) return;
+        var ob = (RectTransform)openButton.transform;
+        var c = new Vector3[4];
+        ob.GetWorldCorners(c);   // 0 = bottom left
+        quickBar.pivot = new Vector2(0f, 1f);
+        quickBar.position = c[0] + (c[1] - c[0]).normalized * -(c[1] - c[0]).magnitude * 0.12f;
+        float scale = quickBar.lossyScale.x > 0.0001f ? 1f / quickBar.lossyScale.x : 1f;
+        float w = (c[3] - c[0]).magnitude * scale, h = (c[1] - c[0]).magnitude * scale;
+        quickBar.sizeDelta = new Vector2(w, h * 2f + h * 0.12f);
+        for (int i = 0; i < quickBar.childCount; i++)
+        {
+            var rt = (RectTransform)quickBar.GetChild(i);
+            rt.sizeDelta = new Vector2(w, h);
+            rt.anchoredPosition = new Vector2(0f, -i * h * 1.12f);
+        }
+    }
+
+    static void Place(Button b, float y)
+    {
+        var rt = (RectTransform)b.transform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
+        rt.anchoredPosition = new Vector2(0f, y);
+        rt.sizeDelta = new Vector2(150f, 62f);
+    }
+
+    static bool PipeConnected
+    {
+        get { var pt = PipeTether.Instance; return pt != null && !PipeTether.Disabled && pt.isActiveAndEnabled && !pt.Detached; }
+    }
+
+    static void DisconnectPipe()
+    {
+        var pt = PipeTether.Instance;
+        if (pt == null || PipeTether.Disabled) { GameToast.Show("NO PIPE", Color.white); return; }
+        pt.DebugUnplug();
+    }
+
+    void RefreshQuickBar()
+    {
+        if (quickBar == null) return;
+        bool pipe = PipeConnected;
+        pipeText.text = pipe ? "PIPE: ON" : "PIPE: OFF";
+        pipeImg.color = pipe ? Good : BtnCol;
+        var fog = FogOfWar.Instance;
+        bool fogOn = fog != null && !fog.revealAll;
+        fogText.text = fog == null ? "FOG: NONE" : fogOn ? "FOG: ON" : "FOG: OFF";
+        fogImg.color = fogOn ? Good : BtnCol;
     }
 
     // ------------------------------------------------------------------ UI
@@ -79,6 +165,7 @@ public class DebugMenu : MonoBehaviour
 
     void LateUpdate()
     {
+        FollowOpenButton();
         var spot = OpenButtonSpot;
         if (spot == null || openButton == null || !spot.gameObject.activeInHierarchy) return;
         var rt = (RectTransform)openButton.transform;
@@ -368,6 +455,7 @@ public class DebugMenu : MonoBehaviour
         speedLabel = Btn("SPEED x1", g, CycleSpeed).GetComponentInChildren<TMP_Text>();
         Toggle("PIPE", g, () => !PipeTether.Disabled, v => PipeTether.Disabled = !v);
         Toggle("FREE BUILD", g, () => BuildMode.FreeBuild, v => BuildMode.FreeBuild = v);
+        Toggle("SHADOWS", g, () => ShadowsOn, SetShadows);
         Toggle("REVEAL MAP", g, () => FogOfWar.Instance != null && FogOfWar.Instance.revealAll, v =>
         {
             var fog = FogOfWar.Instance;
@@ -381,6 +469,10 @@ public class DebugMenu : MonoBehaviour
         Btn("NEXT STATE (ALL)", g, () => { foreach (var o in OutpostSite.All.ToArray()) if (o != null) o.DevAdvance(); });
         Btn("BUILD ALL", g, () => { foreach (var o in OutpostSite.All.ToArray()) if (o != null) o.CompleteNow(); });
 
+        g = Section(p, "PIPE (NEAREST BASE)");
+        Btn("CONNECT", g, ConnectPipe);
+        Btn("DISCONNECT", g, DisconnectPipe);
+
         g = Section(p, "AIR (UNPLUG TRIP)");
         // UNPLUG ON = the pipe pops off at full stretch and the air counts down; OFF = the old snap back
         Toggle("UNPLUG", g, () => PipeTether.Instance == null || PipeTether.Instance.unplugAtFullStretch, v =>
@@ -392,6 +484,64 @@ public class DebugMenu : MonoBehaviour
     }
 
     // ------------------------------------------------------------------ actions
+
+    /// Pipe on (and plugged in) at the base nearest to the player. Adds a pipe if the scene has none.
+    static void ConnectPipe()
+    {
+        var p = PlayerT();
+        if (p == null) return;
+        HomeBase near = null;
+        float best = float.MaxValue;
+        foreach (var hb in HomeBase.All)
+        {
+            if (hb == null || !hb.isActiveAndEnabled) continue;
+            float d = (hb.transform.position - p.position).sqrMagnitude;
+            if (d < best) { best = d; near = hb; }
+        }
+        PipeTether.Disabled = false;
+        var pt = PipeTether.Instance;
+        if (pt == null)
+        {
+            if (near == null) { GameToast.Show("NO BASE IN THE SCENE", Color.white); return; }
+            pt = PipeTether.DebugCreateOn(near.gameObject);
+        }
+        // outside every circle: stand just inside the circle of the nearest base first
+        Transform node = null;
+        float nd = float.MaxValue;
+        foreach (var n in pt.Network)
+        {
+            if (n == null) continue;
+            Vector3 d = n.position - p.position; d.y = 0f;
+            if (d.magnitude < nd) { nd = d.magnitude; node = n; }
+        }
+        if (node != null && nd > pt.RangeOf(node) - 0.5f)
+        {
+            Vector3 dir = p.position - node.position; dir.y = 0f;
+            dir = dir.sqrMagnitude > 0.01f ? dir.normalized : Vector3.back;
+            TeleportTo(node.position + dir * Mathf.Max(1f, pt.RangeOf(node) - 1.5f));
+        }
+        pt.DebugReplug();
+        GameToast.Show("PIPE CONNECTED", new Color(0.45f, 1f, 0.45f));
+    }
+
+    static readonly Dictionary<Light, LightShadows> savedShadows = new Dictionary<Light, LightShadows>();
+    static bool ShadowsOn = true;
+
+    /// Shadows of every light in the scene off / back to what they were.
+    static void SetShadows(bool on)
+    {
+        ShadowsOn = on;
+        foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None))
+        {
+            if (!on)
+            {
+                if (!savedShadows.ContainsKey(l)) savedShadows[l] = l.shadows;
+                l.shadows = LightShadows.None;
+            }
+            else if (savedShadows.TryGetValue(l, out var s)) l.shadows = s;
+        }
+        if (on) savedShadows.Clear();
+    }
 
     static Transform PlayerT()
     {
@@ -906,6 +1056,7 @@ public class DebugMenu : MonoBehaviour
     {
         panel.SetActive(on);
         openButton.SetActive(!on && !HideOpenButton);
+        if (quickBar != null) quickBar.gameObject.SetActive(!on);
         transform.SetAsLastSibling();   // above popups / Workshop
         infoT = 0f;
     }
@@ -920,6 +1071,7 @@ public class DebugMenu : MonoBehaviour
 
     void Update()
     {
+        if (quickBar != null && (quickT -= Time.unscaledDeltaTime) <= 0f) { quickT = 0.2f; RefreshQuickBar(); }   // the pipe pops off / grabs by itself
         if (panel == null || !panel.activeSelf) return;
         infoT -= Time.unscaledDeltaTime;
         if (infoT > 0f) return;

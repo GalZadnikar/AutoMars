@@ -171,7 +171,8 @@ public class PipeTether : MonoBehaviour
     /// The next upgrade installs the pump.
     public bool NextIsPump => pumpAtLevel > 0 && !IsPumped && level + 1 >= pumpAtLevel;
     public GameObject Pump => pump;
-    public float Range => rangePerLevel[Mathf.Clamp(level - 1, 0, rangePerLevel.Length - 1)] + bonusRange;
+    /// Ring size of the base the player is at right now (each base has its own level).
+    public float Range => RangeOf(AttachedBase);
     public bool IsMaxLevel => level >= MaxLevel;
     public int NextCost => IsMaxLevel ? 0 : upgradeCost[Mathf.Clamp(level - 1, 0, upgradeCost.Length - 1)];
     public float NextRange => rangePerLevel[Mathf.Min(level, rangePerLevel.Length - 1)] + bonusRange;
@@ -191,8 +192,44 @@ public class PipeTether : MonoBehaviour
     public IReadOnlyList<Transform> Network { get { RefreshNetwork(); return nodes; } }
     /// The base the pipe is plugged into right now.
     public Transform AttachedBase => attached != null ? attached : transform;
-    /// Two bases at these positions are close enough for their circles to link.
-    public bool Links(Vector3 a, Vector3 b) => Flat(a - b) <= 2f * Range - linkOverlap;
+    /// Two bases at these positions are close enough for their circles to link (both at the home base's ring size).
+    public bool Links(Vector3 a, Vector3 b) => Flat(a - b) <= 2f * RangeOf(transform) - linkOverlap;
+    bool LinksNodes(Transform a, Transform b) => Flat(a.position - b.position) <= RangeOf(a) + RangeOf(b) - linkOverlap;
+
+    // ------------------------------------------------------------------ per-base levels
+
+    /// Pipe level of a base: this (home) base uses 'level', every other base its HomeBase.pipeLevel.
+    public int LevelOf(Transform node)
+    {
+        if (node == null || node == transform) return level;
+        var hb = node.GetComponent<HomeBase>();
+        return hb != null ? Mathf.Clamp(hb.pipeLevel, 1, rangePerLevel.Length) : 1;
+    }
+
+    /// Ring size of a base (its own level, plus perks). The H2O pump only comes with the home base's level.
+    public float RangeOf(Transform node)
+    {
+        return rangePerLevel[Mathf.Clamp(LevelOf(node) - 1, 0, rangePerLevel.Length - 1)] + bonusRange;
+    }
+
+    /// Highest level a base can reach (the home base can go on to the pump).
+    public int MaxLevelOf(Transform node) => node == null || node == transform ? MaxLevel : rangePerLevel.Length;
+
+    /// Upgrade one base: only its ring grows (with the expand effect).
+    public void SetLevelOf(Transform node, int lv)
+    {
+        if (node == null || node == transform) { SetLevel(lv); return; }
+        var hb = node.GetComponent<HomeBase>();
+        if (hb == null) return;
+        float old = RangeOf(node);
+        hb.pipeLevel = Mathf.Clamp(lv, 1, rangePerLevel.Length);
+        float now = RangeOf(node);
+        netFrame = -1; netDirty = true;
+        RefreshNetwork();
+        if (now > old + 0.01f && expandEffect && Application.isPlaying) PlayExpandEffect(fxOn && fxNode == node ? fxR : old, now, node);
+        RebuildLimitCircle();
+        OnChanged?.Invoke();
+    }
 
     const int Points = 14;
     const int RingSegments = 160;
@@ -218,6 +255,7 @@ public class PipeTether : MonoBehaviour
     readonly bool[] ringVisible = new bool[RingSegments];
     int netFrame = -1;
     float netRange = -1f;
+    bool netDirty;
     bool netStarted;
     Transform attached;
 
@@ -404,8 +442,8 @@ public class PipeTether : MonoBehaviour
     {
         if (netFrame == Time.frameCount && nodes.Count > 0) return;
         netFrame = Time.frameCount;
-        float r = Range;
-        TrackRange(r);
+        float r = RangeOf(transform);
+        TrackRange(r);   // the home base's ring grew (level-up, perk): expand effect
 
         candidates.Clear();
         foreach (var hb in HomeBase.All)
@@ -414,12 +452,13 @@ public class PipeTether : MonoBehaviour
         nextNodes.Add(transform);
         for (int i = 0; i < nextNodes.Count; i++)
             for (int j = candidates.Count - 1; j >= 0; j--)
-                if (Links(nextNodes[i].position, candidates[j].position)) { nextNodes.Add(candidates[j]); candidates.RemoveAt(j); }
+                if (LinksNodes(nextNodes[i], candidates[j])) { nextNodes.Add(candidates[j]); candidates.RemoveAt(j); }
         // bases too far away to link still have their own circle and pipe: the player gets there on air
         if (separateBases) { nextNodes.AddRange(candidates); candidates.Clear(); }
 
 
-        bool changed = nextNodes.Count != nodes.Count || !Mathf.Approximately(r, netRange);
+        bool changed = netDirty || nextNodes.Count != nodes.Count || !Mathf.Approximately(r, netRange);
+        netDirty = false;
         if (!changed)
             foreach (var n in nextNodes) if (!nodes.Contains(n)) { changed = true; break; }
         if (!changed) return;
@@ -439,18 +478,23 @@ public class PipeTether : MonoBehaviour
     public bool WouldLink(Vector3 pos)
     {
         RefreshNetwork();
+        float rNew = NewBaseRange;
         var linked = new List<Vector3>();
-        foreach (var n in nodes) linked.Add(n.position);
+        var radii = new List<float>();
+        foreach (var n in nodes) { linked.Add(n.position); radii.Add(RangeOf(n)); }
         var pending = new List<Vector3>();
         foreach (var s in FindObjectsByType<ConstructionSite>(FindObjectsSortMode.None))
             if (s != null && s.def != null && s.def.prefab != null && s.def.prefab.GetComponent<HomeBase>() != null)
                 pending.Add(s.transform.position);
         for (int i = 0; i < linked.Count; i++)
             for (int j = pending.Count - 1; j >= 0; j--)
-                if (Links(linked[i], pending[j])) { linked.Add(pending[j]); pending.RemoveAt(j); }
-        foreach (var p in linked) if (Links(p, pos)) return true;
+                if (Flat(linked[i] - pending[j]) <= radii[i] + rNew - linkOverlap) { linked.Add(pending[j]); radii.Add(rNew); pending.RemoveAt(j); }
+        for (int i = 0; i < linked.Count; i++) if (Flat(linked[i] - pos) <= radii[i] + rNew - linkOverlap) return true;
         return false;
     }
+
+    /// Ring size of a newly built Base (level 1).
+    float NewBaseRange => rangePerLevel[0] + bonusRange;
 
     /// Build mode: shows the network outline and the circle of the Base being placed (green = links, red = too far).
     public void ShowPlacementPreview(Vector3 pos, bool linked)
@@ -458,7 +502,7 @@ public class PipeTether : MonoBehaviour
         previewOn = true;
         previewLinked = linked;
         if (previewLine == null) return;
-        float r = Range;
+        float r = NewBaseRange;
         previewLine.positionCount = RingSegments;
         for (int i = 0; i < RingSegments; i++)
         {
@@ -474,8 +518,8 @@ public class PipeTether : MonoBehaviour
     /// How far inside the walkable area a point is (negative = outside every circle).
     float DepthInside(Vector3 p)
     {
-        float r = Range, best = float.MinValue;
-        foreach (var n in nodes) best = Mathf.Max(best, r - Flat(p - n.position));
+        float best = float.MinValue;
+        foreach (var n in nodes) best = Mathf.Max(best, RangeOf(n) - Flat(p - n.position));
         return best;
     }
 
@@ -484,12 +528,12 @@ public class PipeTether : MonoBehaviour
 public float Coverage(float x, float z, float margin, float soft)
     {
         if (nodes.Count == 0) return 1f;
-        float end = Range + margin;   // nothing is remembered past this distance from a base
         float best = 0f;
         for (int i = 0; i < nodes.Count; i++)
         {
             var n = nodes[i];
             if (n == null) continue;
+            float end = RangeOf(n) + margin;   // nothing is remembered past this distance from a base
             Vector3 c = n.position;
             float dx = x - c.x, dz = z - c.z;
             float d2 = dx * dx + dz * dz;
@@ -518,7 +562,7 @@ public float Coverage(float x, float z, float margin, float soft)
         if (attached != null)
         {
             float cur = Flat(p - attached.position);
-            if (cur - bestD < switchMargin && cur <= Range) return;   // still fine where it is
+            if (cur - bestD < switchMargin && cur <= RangeOf(attached)) return;   // still fine where it is
         }
         attached = best;   // UpdateHoses does the handoff
     }
@@ -532,12 +576,12 @@ public float Coverage(float x, float z, float margin, float soft)
         groundVersion = GroundUtil.Version;
         arcCount = 0;
         if (nodes.Count == 0) nodes.Add(transform);
-        float r = OutlineRange;   // the expand effect animates it
         const int n = RingSegments;
         float step = Mathf.PI * 2f / n;
         for (int i = 0; i < nodes.Count; i++)
         {
             Vector3 c = nodes[i].position;
+            float r = OutlineOf(nodes[i]);   // each base its own size; the expand effect animates the upgraded one
             bool all = true;
             for (int k = 0; k < n; k++)
             {
@@ -565,7 +609,7 @@ public float Coverage(float x, float z, float margin, float soft)
     bool InsideOther(Vector3 p, int self, float r)
     {
         for (int j = 0; j < nodes.Count; j++)
-            if (j != self && Flat(p - nodes[j].position) < r - 0.02f) return true;
+            if (j != self && Flat(p - nodes[j].position) < OutlineOf(nodes[j]) - 0.02f) return true;
         return false;
     }
 
@@ -624,7 +668,7 @@ public float Coverage(float x, float z, float margin, float soft)
     public void SetLevelQuiet(int lv)
     {
         SetLevel(lv);
-        lastRange = Range;
+        lastRange = RangeOf(transform);
         EndExpandFx();
     }
 
@@ -687,7 +731,6 @@ public Vector3 ConstrainVelocity(Vector3 pos, Vector3 velocity, float dt)
         if (!Active || dt <= 0f) { snapping = false; return velocity; }
         RefreshNetwork();
         if (detached) { snapping = false; return velocity; }   // unplugged: walks freely until the pipe grabs them again (UpdateUnplug)
-        float r = Range;
         Vector3 h = new Vector3(velocity.x, 0f, velocity.z);
         Vector3 next = pos + h * dt;
         if (!elasticEdge && DepthInside(next) >= 0f) return velocity;   // still inside some base's circle
@@ -697,7 +740,7 @@ public Vector3 ConstrainVelocity(Vector3 pos, Vector3 velocity, float dt)
         float bestOver = float.MaxValue;
         foreach (var node in nodes)
         {
-            float over = Flat(pos - node.position) - r;
+            float over = Flat(pos - node.position) - RangeOf(node);
             if (over < bestOver) { bestOver = over; best = node; }
         }
         if (best == null) return velocity;
@@ -810,6 +853,58 @@ void LateUpdate()
         }
         CombatFX.Hit(PlugPoint(), -outward, stretchColor, 1.3f);
         Unplugged?.Invoke();
+    }
+
+    // ------------------------------------------------------------------ debug (DebugMenu > WORLD > PIPE)
+
+    /// Debug: pop the pipe off now, as at full stretch. The air starts running down.
+    public void DebugUnplug()
+    {
+        if (!Active || player == null || detached) return;
+        Vector3 from = attached != null ? attached.position : transform.position;
+        Vector3 d = player.position - from; d.y = 0f;
+        Unplug(d.sqrMagnitude > 0.01f ? d.normalized : player.forward);
+    }
+
+    /// Debug: plug back in now. The pipe shoots out to the player (they should be inside or near the circle).
+    public void DebugReplug()
+    {
+        if (!detached) return;
+        catchArmed = true;
+        catching = true;
+    }
+
+    /// Debug: put a pipe on a base in a scene that has none (LevelDesign_Scene), with the settings of the
+    /// template (Resources/Debug/PipeTetherTemplate, copied from Base_Home in GamePlay_World).
+    public static PipeTether DebugCreateOn(GameObject host)
+    {
+        var template = Resources.Load<PipeTether>("Debug/PipeTetherTemplate");
+        var pt = host.AddComponent<PipeTether>();   // Awake runs here with default settings
+        if (template != null) JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(template), pt);
+        var hb = host.GetComponent<HomeBase>();
+        if (hb != null) pt.level = Mathf.Clamp(hb.pipeLevel, 1, pt.rangePerLevel.Length);   // the level set on this base
+        pt.AfterDebugCopy();
+        return pt;
+    }
+
+    void AfterDebugCopy()
+    {
+        Instance = this;
+        if (player == null)
+        {
+            var pc = FindFirstObjectByType<JoystickPlayerController>();
+            if (pc != null) player = pc.transform;
+        }
+        bone = null;
+        if (player != null)
+            foreach (var t in player.GetComponentsInChildren<Transform>())
+                if (t.name == playerBone) { bone = t; break; }
+        topLocal = TopLocalOf(transform);
+        if (previewLine != null && limitMaterial != null) previewLine.sharedMaterial = limitMaterial;
+        foreach (var a in arcs) if (a != null && limitMaterial != null) a.sharedMaterial = limitMaterial;
+        netFrame = -1;
+        nodes.Clear();
+        netStarted = false;
     }
 
     /// Unplugged and back within the pipe's reach: it shoots out to grab the player.
@@ -932,7 +1027,7 @@ void DrawHose(Hose h)
 
         // sag: lots of slack near the base, almost straight at the end (a bit of spring so it bounces);
         // a pipe that is only partly out hangs less
-        float t01 = Mathf.Clamp01(Flat(tip - h.node.position) / Mathf.Max(0.1f, Range));
+        float t01 = Mathf.Clamp01(Flat(tip - h.node.position) / Mathf.Max(0.1f, RangeOf(h.node)));
         float target = Mathf.Lerp(maxSag, minSag, t01 * t01) * (h.state == Plugged ? 1f : Mathf.Lerp(0.25f, 1f, e));
 
         // elastic edge: a stretched pipe is pulled tight, gets thinner and turns red
@@ -1003,13 +1098,15 @@ void DrawHose(Hose h)
         int cost = NextCost;
         bool toPump = NextIsPump;
         if (TryUpgrade())
-            GameToast.Show(toPump ? "PIPE REPLACED  -  GO ANYWHERE" : "PIPE LV " + level + "  -  RANGE " + Mathf.RoundToInt(Range) + " m", new Color(0.45f, 1f, 0.45f));
+            GameToast.Show(toPump ? "PIPE REPLACED  -  GO ANYWHERE" : "PIPE LV " + level + "  -  RANGE " + Mathf.RoundToInt(RangeOf(transform)) + " m", new Color(0.45f, 1f, 0.45f));
         else GameToast.Show("NEED " + cost + " MATERIALS", new Color(1f, 0.4f, 0.35f));
     }
 
     // ------------------------------------------------------------------ expand effect (the range grew)
 
-    float OutlineRange => fxOn ? fxR : Range;
+    /// Drawn ring size of a base: the upgraded base's ring is animated by the expand effect.
+    float OutlineOf(Transform node) => fxOn && node == fxNode ? fxR : RangeOf(node);
+    Transform fxNode;   // the base whose ring is growing
 
     /// Notices a longer pipe (level-up, perk) and starts the effect from the old range.
     void TrackRange(float r)
@@ -1017,13 +1114,17 @@ void DrawHose(Hose h)
         float old = lastRange;
         lastRange = r;
         if (old <= 0f || !Application.isPlaying) return;
-        if (r > old + 0.01f && expandEffect && !IsPumped) PlayExpandEffect(fxOn ? fxR : old, r);
+        if (r > old + 0.01f && expandEffect && !IsPumped) PlayExpandEffect(fxOn && fxNode == transform ? fxR : old, r, transform);
         else if (r < old - 0.01f) EndExpandFx();
     }
 
     /// Plays the range effect: the edge grows from one radius to another (the real range is not changed).
-    public void PlayExpandEffect(float from, float to)
+    public void PlayExpandEffect(float from, float to) => PlayExpandEffect(from, to, AttachedBase);
+
+    /// Same, for one base's ring.
+    public void PlayExpandEffect(float from, float to, Transform node)
     {
+        fxNode = node != null ? node : transform;
         if (fxOn) SetFxZoom(1f);
         fxOn = true;
         fxT = 0f;
@@ -1065,7 +1166,7 @@ void DrawHose(Hose h)
         if (fxT <= 0f)
         {
             if (UIState.ModalOpen || UIState.BuildMode) return;   // wait until the world is on screen again
-            fxCentre = AttachedBase;
+            fxCentre = fxNode != null ? fxNode : AttachedBase;
             fxZoom = AutoZoom();
         }
         fxT += Mathf.Max(Time.deltaTime, 0.0001f);
@@ -1097,7 +1198,7 @@ void DrawHose(Hose h)
             RebuildLimitCircle();
             // the growing edge pushes the dark fog back
             if (expandRevealsFog && FogOfWar.Instance != null)
-                foreach (var node in nodes) FogOfWar.Instance.RevealExplored(node.position, fxR + expandFogMargin);
+                FogOfWar.Instance.RevealExplored(fxCentre.position, fxR + expandFogMargin);
         }
         if (fxT >= tE) EndExpandFx();
     }

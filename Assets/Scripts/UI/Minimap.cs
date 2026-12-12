@@ -377,7 +377,6 @@ public class Minimap : MonoBehaviour
             int used = 0;
             if (on)
             {
-                Vector2 size = Vector2.one * pt.Range * 2f * Scale;
                 foreach (var node in pt.Network)
                 {
                     if (node == null) continue;
@@ -394,7 +393,7 @@ public class Minimap : MonoBehaviour
                     if (!ring.gameObject.activeSelf) { ring.gameObject.SetActive(true); fill.gameObject.SetActive(true); }
                     Vector2 c = WorldToMap(node.position);
                     ring.anchoredPosition = fill.anchoredPosition = c;
-                    ring.sizeDelta = fill.sizeDelta = size;
+                    ring.sizeDelta = fill.sizeDelta = Vector2.one * pt.RangeOf(node) * 2f * Scale;   // each base its own ring size
                     used++;
                 }
             }

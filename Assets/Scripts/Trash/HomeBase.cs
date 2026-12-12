@@ -17,6 +17,10 @@ public class HomeBase : MonoBehaviour
     public static bool SandBlocked;
     public bool TakesSand => takesSand && !SandBlocked;
 
+    [Tooltip("Pipe level of this base: its ring size (PipeTether.rangePerLevel). Each base levels up on its own. " +
+             "The base with the PipeTether component uses PipeTether.level instead")]
+    [Min(1)] public int pipeLevel = 1;
+
     public float radius = 3.5f;
     [Tooltip("Where dropped trash flies to")]
     public Transform intake;

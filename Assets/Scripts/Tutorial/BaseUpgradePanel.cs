@@ -53,9 +53,11 @@ public class BaseUpgradePanel : MonoBehaviour
 
     public bool Showing => showing;
     public RectTransform ButtonRect => button != null ? (RectTransform)button.transform : null;
-    public int Level => pipe != null ? pipe.level : 1;
-    public bool IsMax => pipe == null || pipe.level >= pipe.rangePerLevel.Length || pipe.level - 1 >= brickCost.Length || pipe.NextIsPump;
-    public int NextCost => IsMax ? 0 : brickCost[Mathf.Clamp(pipe.level - 1, 0, brickCost.Length - 1)];
+    /// Level of the base the player stands at (each base has its own level).
+    public int Level => pipe != null && home != null ? pipe.LevelOf(home.transform) : 1;
+    bool AtHome => pipe != null && home != null && home.transform == pipe.transform;
+    public bool IsMax => pipe == null || home == null || Level >= pipe.rangePerLevel.Length || Level - 1 >= brickCost.Length || (AtHome && pipe.NextIsPump);
+    public int NextCost => IsMax ? 0 : brickCost[Mathf.Clamp(Level - 1, 0, brickCost.Length - 1)];
     public bool CanAfford => !IsMax && (BuildMode.FreeBuild || (Economy.Instance != null && Economy.Instance.Get(ResourceKind.Bricks) >= NextCost));
 
     void Awake()
@@ -76,11 +78,8 @@ public class BaseUpgradePanel : MonoBehaviour
     void Update()
     {
         if (panel == null) return;
-        if (pipe == null)
-        {
-            pipe = PipeTether.Instance;
-            if (pipe != null) home = pipe.GetComponent<HomeBase>();
-        }
+        if (pipe == null || pipe != PipeTether.Instance) pipe = PipeTether.Instance;
+        home = pipe != null && player != null ? BaseAt(player.position) : null;   // whichever base of the network the player stands at
         bool show = available && pipe != null && home != null && player != null && !UIState.ModalOpen && !UIState.BuildMode
                     && !UIState.Cinematic && !PlayerHealth.KnockedOut && !pipe.IsPumped && !pipe.Expanding && home.InRange(player.position);
         if (show != showing)
@@ -101,10 +100,26 @@ public class BaseUpgradePanel : MonoBehaviour
         }
     }
 
+    /// The base of the pipe network whose popup range the player is in (nearest one if several).
+    HomeBase BaseAt(Vector3 p)
+    {
+        HomeBase best = null;
+        float bestD = float.MaxValue;
+        foreach (var n in pipe.Network)
+        {
+            if (n == null) continue;
+            var hb = n.GetComponent<HomeBase>();
+            if (hb == null || !hb.InRange(p)) continue;
+            Vector3 d = n.position - p; d.y = 0f;
+            if (d.sqrMagnitude < bestD) { bestD = d.sqrMagnitude; best = hb; }
+        }
+        return best;
+    }
+
     void Refresh()
     {
         int have = Economy.Instance != null ? Economy.Instance.Get(ResourceKind.Bricks) : 0;
-        int sig = (pipe.level * 1000 + have) * 2 + (IsMax ? 1 : 0);
+        int sig = ((Level * 1000 + have) * 2 + (IsMax ? 1 : 0)) * 31 + home.GetInstanceID();
         if (sig == signature) return;
         signature = sig;
 
@@ -112,18 +127,18 @@ public class BaseUpgradePanel : MonoBehaviour
         if (header != null) header.color = headerColor;
         if (icon != null) { icon.sprite = baseIcon; icon.enabled = baseIcon != null; icon.preserveAspect = true; }
         if (costIcon != null && brickIcon != null) costIcon.sprite = brickIcon;
-        if (levelText != null) levelText.text = "LVL " + pipe.level;
+        if (levelText != null) levelText.text = "LVL " + Level;
 
         if (IsMax)
         {
             if (headlineText != null) headlineText.text = "<color=" + Good + ">MAX LEVEL</color>";
-            Line(0, "Pipe range " + Mathf.RoundToInt(pipe.Range) + " m");
+            Line(0, "Pipe range " + Mathf.RoundToInt(pipe.RangeOf(home.transform)) + " m");
             Line(1, null);
             Line(2, null);
         }
         else
         {
-            int now = Mathf.RoundToInt(pipe.RangeAt(pipe.level)), next = Mathf.RoundToInt(pipe.RangeAt(pipe.level + 1));
+            int now = Mathf.RoundToInt(pipe.RangeAt(Level)), next = Mathf.RoundToInt(pipe.RangeAt(Level + 1));
             if (headlineText != null) headlineText.text = "UPGRADE BASE";
             Line(0, "Pipe range <color=" + Gold + ">" + now + " m</color> > <color=" + Good + ">" + next + " m</color>");
             var mover = player != null ? player.GetComponent<JoystickPlayerController>() : null;
@@ -156,7 +171,7 @@ public class BaseUpgradePanel : MonoBehaviour
 
     void Click()
     {
-        if (pipe == null || IsMax) return;
+        if (pipe == null || home == null || IsMax) return;
         int cost = NextCost;
         if (!BuildMode.FreeBuild && (Economy.Instance == null || !Economy.Instance.TrySpend(ResourceKind.Bricks, cost)))
         {
@@ -165,11 +180,12 @@ public class BaseUpgradePanel : MonoBehaviour
             return;
         }
         punch = 1f;
-        pipe.SetLevel(pipe.level + 1);   // the range grows: PipeTether plays the expand effect by itself
+        var upgraded = home.transform;
+        pipe.SetLevelOf(upgraded, Level + 1);   // only this base's ring grows (PipeTether plays the expand effect)
         var walker = player != null ? player.GetComponent<JoystickPlayerController>() : null;
         if (walker != null && speedPerLevel > 0f) walker.moveSpeed += speedPerLevel;
         GameToast.Show("BASE UPGRADED!", new Color(0.5f, 1f, 0.45f));
         signature = int.MinValue;
-        Upgraded?.Invoke(pipe.level);
+        Upgraded?.Invoke(pipe.LevelOf(upgraded));
     }
 }
