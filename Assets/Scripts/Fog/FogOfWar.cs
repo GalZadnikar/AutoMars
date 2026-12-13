@@ -46,6 +46,7 @@ public class FogOfWar : MonoBehaviour
 
     [Header("Debug")]
     public bool revealAll;
+    int revealAllShown;
 
     public Texture2D MinimapTexture => minimapTex;
     public Vector2 Origin => worldCenter - worldSize * 0.5f;
@@ -158,6 +159,8 @@ public class FogOfWar : MonoBehaviour
     public void Refresh()
     {
         if (visible == null) return;
+        // everything revealed: nothing changes any more once both fog textures are filled
+        if (revealAll) { if (revealAllShown >= 2) { timer = 0f; return; } revealAllShown++; } else revealAllShown = 0;
 
         if (revealAll)
         {
@@ -188,7 +191,7 @@ public class FogOfWar : MonoBehaviour
         for (int i = 0; i < visible.Length; i++)
         {
             byte v = visible[i];
-            if (v > explored[i])
+            if (!revealAll && v > explored[i])
             {
                 byte keep = v;
                 if (limited)

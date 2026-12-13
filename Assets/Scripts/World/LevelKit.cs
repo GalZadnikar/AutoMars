@@ -13,6 +13,8 @@ public class LevelKit : MonoBehaviour
     public bool snapToGround = true;
     [Tooltip("Hold Shift while clicking to keep placing the same thing")]
     public bool keepPlacingWithShift = true;
+    [Tooltip("On = the DEBUG, PIPE and FOG buttons are on the screen while playing. Off = a clean screen for play-testing (the settings gear still opens the debug menu)")]
+    public bool showDebugButtons = true;
 
     /// The child group new objects of this category go under (made when needed).
     public Transform Group(string category)

@@ -101,6 +101,16 @@ public class PlayerTools : MonoBehaviour
         OwnedChanged?.Invoke();
     }
 
+    /// The player loses a tool (a level that starts without it). If it was in his hands he takes the next one he owns.
+    public void Take(PlayerTool t)
+    {
+        if (t == PlayerTool.None || t == PlayerTool.Weapon) return;
+        if (t == PlayerTool.Pickaxe) hasPickaxe = false;
+        else hasSandTool = false;
+        if (!Has(tool)) Set(Fallback());
+        OwnedChanged?.Invoke();
+    }
+
     /// Progression: which tool the player has for sand. If he is holding the old one it is swapped right away.
     public void SetSandTool(PlayerTool t)
     {

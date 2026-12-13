@@ -76,6 +76,8 @@ public class TutorialFlow : MonoBehaviour
     public float enemyAfterShipDistance = 11f;
     [Tooltip("It appears this far ahead of the player, out in the dark (m)")]
     public float enemySpawnDistance = 16f;
+    [Tooltip("The scorpion starts here (empty = straight ahead of the player at the spawn distance). Use it where rock walls stand beside the way")]
+    public Transform enemySpawnPoint;
     [Tooltip("Its run speed, times the player's walk speed (above 1 = can't be outrun)")]
     public float enemySpeedFactor = 1.08f;
     public float enemyDamage = 3f;
@@ -663,6 +665,7 @@ public class TutorialFlow : MonoBehaviour
     /// Ahead of the player, out in the dark, inside the level.
     Vector3 SpawnPoint(Vector3 dir)
     {
+        if (enemySpawnPoint != null) return enemySpawnPoint.position;
         if (dir.sqrMagnitude < 0.01f) dir = Vector3.forward;
         Vector3 p = player.position + dir * enemySpawnDistance;
         p.x = Mathf.Clamp(p.x, -36f, 36f);

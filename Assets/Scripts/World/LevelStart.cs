@@ -7,6 +7,7 @@ using UnityEngine;
 public class LevelStart : MonoBehaviour
 {
     [Header("Tools")]
+    [Tooltip("Off = he starts without the pickaxe (no mining, no melee) until a tool pickup gives it")]
     public bool givePickaxe = true;
     public bool giveShovel = true;
     [Min(1)] public int pickaxeLevel = 1;
@@ -34,8 +35,11 @@ public class LevelStart : MonoBehaviour
         var tools = FindFirstObjectByType<PlayerTools>();
         if (tools != null)
         {
-            if (giveShovel) tools.Give(PlayerTool.Shovel);
-            if (givePickaxe) tools.Give(PlayerTool.Pickaxe);
+            // off = he really starts without it (the player prefab owns both by default)
+            // while the tutorial plays he starts with empty hands (pistol only): the tutorial hands out the shovel
+            bool tutorial = TutorialFlow.Running;
+            if (givePickaxe && !tutorial) tools.Give(PlayerTool.Pickaxe); else tools.Take(PlayerTool.Pickaxe);
+            if (giveShovel && !tutorial) tools.Give(PlayerTool.Shovel); else tools.Take(PlayerTool.Shovel);
             tools.SetAuto(true);
         }
         var tp = ToolProgress.Instance != null ? ToolProgress.Instance : FindFirstObjectByType<ToolProgress>();

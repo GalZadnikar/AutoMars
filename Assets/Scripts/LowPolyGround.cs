@@ -459,6 +459,8 @@ void Quad(List<int> list, Vector3 lowA, Vector3 lowB, Vector3 upB, Vector3 upA, 
             if (col == null) col = gameObject.AddComponent<MeshCollider>();
             col.sharedMesh = null; col.sharedMesh = mesh;
         }
+        var chunks = GetComponent<MeshChunks>();   // drawn in pieces (camera culling): the pieces are cut again
+        if (chunks != null) chunks.Rebuild();
         BuildBarrier(g, walk, nc);
         if (bakedPads != null && bakedPads.Count > 0) GroundLeveler.ApplyBaked(bakedPads, 2.5f);
         GroundUtil.MarkChanged();

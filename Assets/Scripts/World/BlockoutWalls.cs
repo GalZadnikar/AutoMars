@@ -177,6 +177,8 @@ public class BlockoutWalls : MonoBehaviour
         if (col == null) col = gameObject.AddComponent<MeshCollider>();
         col.sharedMesh = null;
         if (v.Count > 0) col.sharedMesh = mesh;
+        var chunks = GetComponent<MeshChunks>();   // drawn in pieces (camera culling): the pieces are cut again
+        if (chunks != null) chunks.Rebuild();
     }
 
     // ------------------------------------------------------------------ look: cubes

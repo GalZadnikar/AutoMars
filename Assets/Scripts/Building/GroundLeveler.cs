@@ -200,6 +200,8 @@ public static class GroundLeveler
         var lpg = ground.GetComponent<LowPolyGround>();
         if (lpg != null) lpg.SmoothNormals();   // smooth biomes keep their soft shading
         mesh.RecalculateBounds();
+        var chunks = ground.GetComponent<MeshChunks>();   // the ground is drawn in pieces: they take the moved vertices
+        if (chunks != null) chunks.RefreshAll();
         var col = ground.GetComponent<MeshCollider>();
         if (col != null) { col.sharedMesh = null; col.sharedMesh = mesh; }
         GroundUtil.MarkChanged();

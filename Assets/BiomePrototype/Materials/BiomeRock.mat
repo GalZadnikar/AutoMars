@@ -79,7 +79,7 @@ Material:
     - _B7C: {r: 0.66, g: 0.4, b: 0.33, a: 1}
     - _B7R: {r: 0.55, g: 0.34, b: 0.21, a: 1}
     - _B7T: {r: 0.97, g: 0.86, b: 0.74, a: 1}
-    - _BiomeArea: {r: -90, g: -54, b: 0.0055555557, a: 0.0055555557}
+    - _BiomeArea: {r: -104, g: -54, b: 0.0048076925, a: 0.0048076925}
     - _PathTint: {r: 1, g: 0.95, b: 0.85, a: 0.45}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

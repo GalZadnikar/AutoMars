@@ -29,6 +29,8 @@ public class CrashGround
 
     Mesh mesh;
     MeshCollider collider;
+    MeshChunks chunks;      // the ground is drawn in pieces: the ones at the crash take the moved vertices
+    Bounds dent;
     Transform tr;
     Vector3[] verts, normals;
     readonly List<int> idx = new List<int>();           // touched vertices
@@ -49,6 +51,8 @@ public class CrashGround
         if (mf == null || mf.sharedMesh == null || !mf.sharedMesh.isReadable) return false;
         mesh = mf.sharedMesh;
         collider = ground.GetComponent<MeshCollider>();
+        chunks = ground.GetComponent<MeshChunks>();
+        dent = new Bounds(touchPoint, Vector3.zero);
         tr = ground.transform;
         touch = touchPoint; dir = skidDir.normalized; side = Vector3.Cross(Vector3.up, dir); length = Mathf.Max(0.5f, skidLength);
 
@@ -61,6 +65,7 @@ public class CrashGround
             Parts(w.x, w.z, out float c, out float t, out float a);
             if (Mathf.Abs(c) + Mathf.Abs(t) < 0.004f) continue;
             idx.Add(i); orig.Add(verts[i]);
+            dent.Encapsulate(w);
             craterOff.Add(c); trenchOff.Add(t); along.Add(a);
             triSet.Add(i / 3 * 3);
         }
@@ -120,6 +125,7 @@ public class CrashGround
         mesh.vertices = verts;
         mesh.normals = normals;
         mesh.RecalculateBounds();
+        if (chunks != null) chunks.Refresh(dent, verts, normals);
     }
 
     /// Rebuilds the ground collider once, so walking and GroundUtil.Height see the dent.

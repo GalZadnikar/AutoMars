@@ -62,8 +62,10 @@ public class DebugMenu : MonoBehaviour
         BuildOpenButton();
         BuildPanel();
         panel.SetActive(false);
+        var kit = FindFirstObjectByType<LevelKit>();
+        if (kit != null && !kit.showDebugButtons) HideOpenButton = true;   // clean screen for play-testing: the settings gear still opens this menu
         if (HideOpenButton) openButton.SetActive(false);
-        if (FindFirstObjectByType<LevelKit>() != null) BuildQuickBar();   // level design scenes only
+        if (kit != null && kit.showDebugButtons) BuildQuickBar();   // level design scenes only
     }
 
     // ------------------------------------------------------------------ quick bar (scenes with a Level Kit)
