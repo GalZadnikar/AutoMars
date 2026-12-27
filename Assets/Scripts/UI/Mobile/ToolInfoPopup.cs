@@ -30,6 +30,8 @@ public class ToolInfoPopup : MonoBehaviour
     public TMP_Text hintText;
 
     const string Good = "#9CFF6B";
+    readonly System.Collections.Generic.List<MaterialCost> bill = new System.Collections.Generic.List<MaterialCost>();
+    CostChips chips;
     float t;
     bool hooked;
 
@@ -91,10 +93,9 @@ public class ToolInfoPopup : MonoBehaviour
         if (costRow != null) costRow.SetActive(showCost);
         if (showCost && costRow != null)
         {
-            tp.NextCost(kind, out int sand, out int stone);
-            var eco = Economy.Instance;
-            Chip(sandChip, sandText, sand, eco != null ? eco.Get(ResourceKind.Sand) : 0);
-            Chip(stoneChip, stoneText, stone, eco != null ? eco.Get(ResourceKind.Stone) : 0);
+            tp.NextBill(kind, bill);
+            if (chips == null) chips = new CostChips(sandChip, sandText, stoneChip, stoneText, UIKit.GoodHex, UIKit.BadHex, " / ");
+            chips.Show(bill, true);
         }
 
         if (hintText != null) hintText.text = upgraded ? "" : max ? "Fully upgraded" : Hint(kind);
@@ -105,9 +106,9 @@ public class ToolInfoPopup : MonoBehaviour
             else if (max) nextText.text = "Fully upgraded";
             else
             {
-                tp.NextCost(kind, out int sand, out int stone);
-                string cost = sand > 0 ? sand + " SAND" : "";
-                if (stone > 0) cost += (cost.Length > 0 ? " + " : "") + stone + " STONE";
+                tp.NextBill(kind, bill);
+                string cost = "";
+                foreach (var c in bill) cost += (cost.Length > 0 ? " + " : "") + c.amount + " " + Economy.Name(c.kind);
                 nextText.text = "Next level: <color=#FFD54A>" + cost + "</color>\n" + OutpostSite.UpgradeHint(kind);
             }
         }
@@ -126,19 +127,6 @@ public class ToolInfoPopup : MonoBehaviour
         if (site != null && !string.IsNullOrEmpty(site.displayName))
             h = h.Replace(site.displayName, "<color=" + UIKit.OrangeHex + "><size=115%>" + site.displayName + "</size></color>");
         return h;
-    }
-
-    static void Chip(GameObject chip, TMP_Text text, int need, int have)
-    {
-        if (chip == null) return;
-        bool on = need > 0;
-        if (chip.activeSelf != on) chip.SetActive(on);
-        if (!on || text == null) return;
-        text.text = "<color=" + (have >= need || BuildMode.FreeBuild ? UIKit.GoodHex : UIKit.BadHex) + ">" + ResourceRow.Format(have) + "</color> / " + need;
-        // the chip is as wide as its text
-        var rt = (RectTransform)chip.transform;
-        float w = text.rectTransform.offsetMin.x + text.GetPreferredValues(text.text).x - text.rectTransform.offsetMax.x;
-        rt.sizeDelta = new Vector2(Mathf.Max(rt.sizeDelta.y * 1.6f, w), rt.sizeDelta.y);
     }
 
     public void Close()

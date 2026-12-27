@@ -91,8 +91,7 @@ public class LevelNeededPopup : MonoBehaviour
         t.alignment = TextAlignmentOptions.Center;
         t.textWrappingMode = TextWrappingModes.NoWrap;
         t.color = Color.white;
-        t.outlineWidth = 0.22f;
-        t.outlineColor = new Color32(20, 16, 26, 255);
+        UIKit.Outlined(t);
         t.rectTransform.sizeDelta = new Vector2(2.2f, 1f);
         t.sortingOrder = 20;
     }

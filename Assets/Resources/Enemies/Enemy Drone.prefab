@@ -150,6 +150,7 @@ GameObject:
   - component: {fileID: 6057112595061515737}
   - component: {fileID: 7538999851207364577}
   - component: {fileID: 8191143926814587009}
+  - component: {fileID: 1179816795658638392}
   m_Layer: 0
   m_Name: Enemy Drone
   m_TagString: Untagged
@@ -191,6 +192,7 @@ MonoBehaviour:
   hitRadius: 0.8
   invulnerable: 0
   targetable: 1
+  damageTakenScale: 1
   showBar: 1
   barHeight: 4
   barWidth: 1.3
@@ -229,7 +231,8 @@ MonoBehaviour:
   leashRadius: 20
   detectRange: 13
   loseRange: 18
-  attackRange: 11
+  attackRange: 7
+  keepAway: 0.8
   hoverHeight: 2.5
   patrolSpeed: 1.8
   chaseSpeed: 4
@@ -237,13 +240,51 @@ MonoBehaviour:
   tiltAmount: 14
   modelYaw: 0
   modelWidth: 1.6
-  damage: 6
+  damage: 8
   fireRate: 1
-  shotSpeed: 17
+  shotSpeed: 15
+  aimTime: 0.35
+  lockTime: 0.25
+  shotRadius: 0.17
   aimCone: 20
   shotColor: {r: 1, g: 0.25, b: 0.2, a: 1}
   hideInFog: 1
   model: {fileID: 7030812057755184979}
+--- !u!114 &1179816795658638392
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4145920755729673549}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f0f72307766e16a439c4b6799551b51f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::LootDrop
+  loot:
+  - kind: 0
+    amount: {x: 3, y: 5}
+    chance: 1
+    ownModel: 0
+    piecePrefab: {fileID: 0}
+  - kind: 5
+    amount: {x: 3, y: 5}
+    chance: 1
+    ownModel: 0
+    piecePrefab: {fileID: 0}
+  stages: 0
+  breakShare: 1
+  maxPieces: 8
+  pieceSize: 0.32
+  scatter: {x: 0.5, y: 1.5}
+  tossHeight: 1.4
+  tossTime: 0.42
+  breakBoost: 1.25
+  groundTime: 0.35
+  magnetRange: 8
+  flyTime: 0.3
+  showRing: 1
 --- !u!1 &7141910861348370825
 GameObject:
   m_ObjectHideFlags: 0

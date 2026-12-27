@@ -230,8 +230,11 @@ public class PipeSection : MonoBehaviour
     public List<MaterialCost> RepairCost()
     {
         var list = new List<MaterialCost>();
+        // no metal for a repair (as long as something else is on the bill): the smelter is far away and the pump stands still
+        bool other = false;
+        foreach (var c in cost) if (c != null && c.amount > 0 && c.kind != ResourceKind.Metal) other = true;
         foreach (var c in cost)
-            if (c != null && c.amount > 0) list.Add(new MaterialCost(c.kind, Mathf.Max(1, Mathf.RoundToInt(c.amount * repairShare))));
+            if (c != null && c.amount > 0 && !(other && c.kind == ResourceKind.Metal)) list.Add(new MaterialCost(c.kind, Mathf.Max(1, Mathf.RoundToInt(c.amount * repairShare))));
         return list;
     }
 

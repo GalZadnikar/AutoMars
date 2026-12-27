@@ -127,8 +127,7 @@ public class BossBar : MonoBehaviour
         t.richText = true;
         t.raycastTarget = false;
         t.color = new Color(1f, 0.95f, 0.88f);
-        t.outlineWidth = 0.22f;
-        t.outlineColor = new Color32(25, 15, 15, 255);
+        UIKit.Outlined(t);
         return t;
     }
 

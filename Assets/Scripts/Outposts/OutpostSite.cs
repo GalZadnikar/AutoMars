@@ -35,6 +35,8 @@ public class OutpostSite : MonoBehaviour
     public int stoneCost;
     [Tooltip("Coins the repair costs (on top of sand / stone)")]
     public int coinCost;
+    public int scrapCost;
+    public int metalCost;
     [Tooltip("Kind Building: the second line of the ruin popup (what it is for)")]
     public string purpose = "Repair it to use it again";
     [Tooltip("Scaffolding fences go up around the plot during the repair")]
@@ -267,27 +269,27 @@ public class OutpostSite : MonoBehaviour
 
     // ------------------------------------------------------------------ ruin -> repairing -> built
 
-    public bool CanAffordRepair
+    /// What the repair costs, material by material.
+    public void RepairBill(List<MaterialCost> into)
     {
-        get
-        {
-            if (BuildMode.FreeBuild) return true;
-            var e = Economy.Instance;
-            return e != null && e.Get(ResourceKind.Sand) >= sandCost && e.Get(ResourceKind.Stone) >= stoneCost && e.Get(ResourceKind.Coins) >= coinCost;
-        }
+        into.Clear();
+        Bill.Add(into, ResourceKind.Coins, coinCost);
+        Bill.Add(into, ResourceKind.Sand, sandCost);
+        Bill.Add(into, ResourceKind.Stone, stoneCost);
+        Bill.Add(into, ResourceKind.Scrap, scrapCost);
+        Bill.Add(into, ResourceKind.Metal, metalCost);
     }
+
+    readonly List<MaterialCost> bill = new List<MaterialCost>();
+
+    public bool CanAffordRepair { get { RepairBill(bill); return Bill.CanPay(bill); } }
 
     /// Pays the repair and starts it. False = not a ruin, or not enough materials.
     public bool TryRepair()
     {
-        if (state != OutpostState.Ruin || !CanAffordRepair) return false;
-        if (!BuildMode.FreeBuild)
-        {
-            var e = Economy.Instance;
-            e.TrySpend(ResourceKind.Sand, sandCost);
-            e.TrySpend(ResourceKind.Stone, stoneCost);
-            e.TrySpend(ResourceKind.Coins, coinCost);
-        }
+        if (state != OutpostState.Ruin) return false;
+        RepairBill(bill);
+        if (!Bill.Pay(bill)) return false;
         BeginRepair();
         return true;
     }
@@ -367,6 +369,13 @@ public class OutpostSite : MonoBehaviour
             OutpostFX.Puff(p, 0.85f, OutpostFX.Dust, 4);
         }
 
+        // the bar over the plot is for looking on from a distance; next to it the popup counts the same seconds
+        if (progress != null)
+        {
+            var popup = OutpostPanel.Instance;
+            bool show = popup == null || popup.Displayed != this;
+            if (progress.gameObject.activeSelf != show) progress.gameObject.SetActive(show);
+        }
         if (barFill != null)
         {
             barFill.localScale = new Vector3(BarWidth * k, barFill.localScale.y, 1f);
@@ -600,8 +609,7 @@ public class OutpostSite : MonoBehaviour
         tmp.alignment = TextAlignmentOptions.Center;
         tmp.textWrappingMode = TextWrappingModes.NoWrap;
         tmp.rectTransform.sizeDelta = new Vector2(12f, 2f);
-        tmp.outlineWidth = 0.25f;
-        tmp.outlineColor = new Color32(40, 25, 20, 255);
+        UIKit.Outlined(tmp);
         tmp.color = new Color(1f, 0.85f, 0.4f);
         tmp.sortingOrder = 22;
         barLabel = tmp;

@@ -68,6 +68,49 @@ public class BossTelegraph : MonoBehaviour
         return t;
     }
 
+    /// Does this spot lie in a danger marker (or nearer to one than `margin`)? `away` = the shortest way out of it.
+    /// seen = only markers that have been there for this share of their time already (0.2 = somebody needs a moment to react).
+    public static bool Danger(Vector3 p, float margin, out Vector3 away, float seen = 0f)
+    {
+        away = Vector3.zero;
+        for (int i = 0; i < live.Count; i++)
+        {
+            var t = live[i];
+            if (t == null || t.endT >= 0f || (t.shape != Shape.Puddle && t.progress < seen)) continue;
+            Vector3 d = p - t.transform.position; d.y = 0f;
+            float r = d.magnitude;
+            Vector3 n = r > 0.05f ? d / r : t.transform.right;
+            switch (t.shape)
+            {
+                case Shape.Disc:
+                case Shape.Puddle:
+                    if (r > t.a + margin) continue;
+                    away = n;
+                    return true;
+                case Shape.Ring:
+                    if (r < t.a - margin || r > t.b + margin) continue;
+                    away = r - t.a < t.b - r ? -n : n;
+                    return true;
+                case Shape.Cone:
+                {
+                    if (r > t.a + margin) continue;
+                    float angle = Vector3.SignedAngle(t.transform.forward, n, Vector3.up), left = t.b * 0.5f - Mathf.Abs(angle);
+                    if (left < -Mathf.Rad2Deg * margin / Mathf.Max(0.5f, r)) continue;
+                    away = t.a - r < r * Mathf.Deg2Rad * left ? n : Vector3.Cross(Vector3.up, n) * (angle >= 0f ? 1f : -1f);
+                    return true;
+                }
+                case Shape.Lane:
+                {
+                    float along = Vector3.Dot(d, t.transform.forward), across = Vector3.Dot(d, t.transform.right);
+                    if (along < -margin || along > t.a + margin || Mathf.Abs(across) > t.b * 0.5f + margin) continue;
+                    away = t.transform.right * (across >= 0f ? 1f : -1f);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /// Fades out every marker of this owner (it died, was reset or removed).
     public static void CancelAll(Object owner)
     {

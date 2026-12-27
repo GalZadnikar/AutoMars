@@ -19,6 +19,10 @@ public class CrashedShip : MonoBehaviour
     public float interactRadius = 4.8f;
     public bool repaired;
     public UnityEvent onRepaired;
+    [Tooltip("On = it can't be repaired any more: the popup only says so and shows the other way out (the rover)")]
+    public bool wreckedForGood;
+    public string wreckHeadline = "It will never fly again.";
+    public string wreckLine = "Find another way out of here.";
 
     [Header("Damage FX (spawned at runtime)")]
     public GameObject smokeFX;
@@ -145,8 +149,7 @@ public class CrashedShip : MonoBehaviour
         tmp.fontStyle = FontStyles.Bold;
         tmp.alignment = TextAlignmentOptions.Center;
         tmp.color = new Color(1f, 0.84f, 0.29f);
-        tmp.outlineWidth = 0.25f;
-        tmp.outlineColor = new Color32(40, 20, 10, 255);
+        UIKit.Outlined(tmp, true);
         tmp.rectTransform.sizeDelta = new Vector2(4f, 4f);
         return go.transform;
     }

@@ -57,6 +57,9 @@ public class BrickMaker : MonoBehaviour
     public ResourceKind payKind = ResourceKind.Sand;
     public int payPerBrick = 5;
 
+    [Tooltip("In the sand ring with an empty bag: it takes the sand he has unloaded at the base before, but only as much as the next base upgrade still needs")]
+    public bool takesStoredSand = true;
+
     [Header("Pad")]
     public int columns = 3;
     public int rows = 4;
@@ -101,6 +104,8 @@ public class BrickMaker : MonoBehaviour
     public int Collected { get; private set; }
     /// Still something to do: sand for a brick in the hopper, or bricks on their way.
     public bool Busy => Hopper >= sandPerBrick || moving.Count > 0;
+    /// Bricks that are lying there, on their way or still sand in the hopper.
+    public int Coming => resting.Count + incoming + Hopper / Mathf.Max(1, sandPerBrick);
     /// Where bricks are picked up.
     public Vector3 PadPoint => padCenter != null ? padCenter.position : transform.position;
 
@@ -167,6 +172,8 @@ public class BrickMaker : MonoBehaviour
             if (pc != null) player = pc.transform;
         }
 
+        TakeStored(dt);
+
         // ---- pressing bricks
         Working = Hopper >= sandPerBrick && !PadFull && brickTemplate != null;
         if (Working)
@@ -198,6 +205,23 @@ public class BrickMaker : MonoBehaviour
     }
 
     // ------------------------------------------------------------------ sand going in
+
+    float storeT;
+    void TakeStored(float dt)
+    {
+        if (!takesStoredSand || payKind != ResourceKind.Bricks || home != null || player == null || UIState.Cinematic || UIState.ModalOpen) return;
+        if (tank != null && tank.Stored > 0.01f || InputAt(player.position) != this) return;
+        var eco = Economy.Instance;
+        var panel = BaseUpgradePanel.Instance;
+        if (eco == null || panel == null || panel.IsMax || eco.Get(ResourceKind.Sand) <= 0) return;
+        int need = (panel.NextCost - eco.bricks - Coming) * sandPerBrick - Hopper % Mathf.Max(1, sandPerBrick);
+        if (need <= 0) return;
+        storeT -= dt;
+        if (storeT > 0f) return;
+        storeT = 0.05f;
+        int n = Mathf.Min(need, Mathf.Min(2, eco.Get(ResourceKind.Sand)));
+        if (eco.TrySpend(ResourceKind.Sand, n)) AddSand(n, player.position + Vector3.up * 1.1f);
+    }
 
     void UpdateHopper(float dt)
     {

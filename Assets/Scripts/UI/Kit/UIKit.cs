@@ -121,6 +121,40 @@ public static class UIKit
         else if (face != null) face.enabled = outlined;
     }
 
+    /// The kit's outlined letters on a text that a script made (labels in the world, small HUD lines): Lilita One, one
+    /// outline behind all the letters. Size, colour and place stay as they are. They all share the kit's material, so
+    /// many labels cost less to draw than with an outline of their own.
+    /// thin = for very big signs (a "!" over a thing): the outline grows with the letters and would swallow them.
+    public static void Outlined(TMP_Text t, bool thin = false)
+    {
+        if (t == null) return;
+        var th = Theme;
+        if (th == null || th.lilita == null || th.lilitaOutline == null)
+        {
+            t.fontStyle = FontStyles.Bold;
+            t.outlineWidth = 0.25f;
+            t.outlineColor = new Color32(20, 18, 30, 255);
+            return;
+        }
+        t.fontStyle = FontStyles.Normal;
+        t.font = th.lilita;
+        t.fontSharedMaterial = thin && th.lilitaOutlineBig != null ? th.lilitaOutlineBig : th.lilitaOutline;
+        t.characterSpacing = 2f;
+        if (t.GetComponent<KitTextFace>() == null) t.gameObject.AddComponent<KitTextFace>();
+    }
+
+    /// One line that has to stay inside its box: it is `designPx` big and gets smaller, down to `minPx`, when the words
+    /// need more room. `side` = empty space left and right (all in design pixels).
+    public static void Fit(TMP_Text t, float designPx, float minPx, float side = 0f)
+    {
+        if (t == null) return;
+        t.fontSizeMax = designPx * K;
+        t.fontSizeMin = minPx * K;
+        t.enableAutoSizing = true;
+        t.textWrappingMode = TextWrappingModes.NoWrap;
+        t.margin = new Vector4(side * K, 0f, side * K, 0f);
+    }
+
     public static TextMeshProUGUI Txt(string name, Transform parent, string text, float designPx, Color c, TextAlignmentOptions align, Style style)
     {
         var t = Rect(name, parent).gameObject.AddComponent<TextMeshProUGUI>();

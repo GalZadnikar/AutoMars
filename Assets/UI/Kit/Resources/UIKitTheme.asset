@@ -78,13 +78,15 @@ MonoBehaviour:
   coin: {fileID: 21300000, guid: f9cad786abc0f4c8eab89835564477af, type: 3}
   gem: {fileID: 21300000, guid: 8174d8b3b997044028c13e3644cd5c1a, type: 3}
   sand: {fileID: 21300000, guid: fabe0feb02acfc2498d926a4e5787621, type: 3}
-  stone: {fileID: 21300000, guid: 060f781a73945482480877a8dbe597f6, type: 3}
+  stone: {fileID: 21300000, guid: 2615c59d8f957a048830a54f0584100e, type: 3}
   brick: {fileID: 21300000, guid: d0322b69489162b4893bba2b85d58d11, type: 3}
   heart: {fileID: 21300000, guid: 599526d10b6ad4c8bba72d0a943db1be, type: 3}
   air: {fileID: 21300000, guid: 8ae7fe6a4bd654fe2966320f9293256c, type: 3}
   bullet: {fileID: 21300000, guid: 27179ae9634fc4488838bc57f95aee4f, type: 3}
   emptyGun: {fileID: 21300000, guid: 921286907f7a6459282ba117321841fb, type: 3}
   statArrow: {fileID: 21300000, guid: d6a95ed90ce5c4a56bad1eb5a1743661, type: 3}
+  scrap: {fileID: 21300000, guid: c9c6d580eeddf4ef3b8929939ad616c0, type: 3}
+  metal: {fileID: 21300000, guid: 81637b53b62292c439d471cdfbf9857f, type: 3}
   settings: {fileID: 21300000, guid: 75dc2e403b2d14b90b29e00fb1ba1a21, type: 3}
   building: {fileID: 21300000, guid: a4ada7ba1d04749e881031e428dd6758, type: 3}
   rocket: {fileID: 21300000, guid: 27693c305c8f74488b649c7dcef10d97, type: 3}

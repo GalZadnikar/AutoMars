@@ -1,10 +1,11 @@
 using System;
 using UnityEngine;
 
-public enum ResourceKind { Coins, Gems, Sand, Stone, Bricks }
+/// New kinds go at the END (scenes and prefabs save the number).
+public enum ResourceKind { Coins, Gems, Sand, Stone, Bricks, Scrap, Metal }
 
 /// Holds everything the player owns in numbers: the two core currencies (coins, gems), the collected
-/// materials (sand, stone) and XP. `materials` is the sand counter: it is the old single 'materials'
+/// materials (sand, stone, bricks, scrap, metal) and XP. `materials` is the sand counter: it is the old single 'materials'
 /// value, so buildings and upgrade trees that pay with AddMaterials / TrySpend(int) keep working.
 public class Economy : MonoBehaviour
 {
@@ -17,9 +18,14 @@ public class Economy : MonoBehaviour
     [Header("Materials")]
     [Tooltip("Sand (the old 'materials' counter)")]
     public int materials;
+    [Tooltip("Crystals: broken out of the rocks with the pickaxe. They pay for better tools and weapons")]
     public int stone;
     [Tooltip("Made by the brick maker from sand; pay for base upgrades")]
     public int bricks;
+    [Tooltip("Smashed out of the scrap on the ground with the pickaxe. The smelter melts it")]
+    public int scrap;
+    [Tooltip("Made by the smelter out of scrap: pays for better tools, weapons and the rover")]
+    public int metal;
 
     [Header("Player")]
     [Tooltip("Earned by completing tasks (later); will pay for player upgrades")]
@@ -39,6 +45,8 @@ public class Economy : MonoBehaviour
             case ResourceKind.Gems: return gems;
             case ResourceKind.Sand: return materials;
             case ResourceKind.Bricks: return bricks;
+            case ResourceKind.Scrap: return scrap;
+            case ResourceKind.Metal: return metal;
             default: return stone;
         }
     }
@@ -51,6 +59,8 @@ public class Economy : MonoBehaviour
             case ResourceKind.Gems: gems = v; break;
             case ResourceKind.Sand: materials = v; break;
             case ResourceKind.Bricks: bricks = v; break;
+            case ResourceKind.Scrap: scrap = v; break;
+            case ResourceKind.Metal: metal = v; break;
             default: stone = v; break;
         }
         if (r == ResourceKind.Sand) OnMaterialsChanged?.Invoke(materials);
@@ -76,5 +86,6 @@ public class Economy : MonoBehaviour
     public void AddMaterials(int amount) => Add(ResourceKind.Sand, amount);
     public bool TrySpend(int amount) => TrySpend(ResourceKind.Sand, amount);
 
-    public static string Name(ResourceKind r) => r.ToString().ToUpperInvariant();
+    /// The name on screen. (Stone is called crystals in the game: the rocks he breaks are full of them.)
+    public static string Name(ResourceKind r) => r == ResourceKind.Stone ? "CRYSTALS" : r.ToString().ToUpperInvariant();
 }

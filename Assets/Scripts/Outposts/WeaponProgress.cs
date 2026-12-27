@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
 
-/// The level of the player's weapons, bought at the Armory outpost with sand / stone (like ToolProgress for the
+/// The level of the player's weapons, bought at the Armory outpost with sand / stone / metal (like ToolProgress for the
 /// shovel and the pickaxe). It is one level for whatever weapon he holds: every hit deals more damage and
 /// reloads get shorter (PlayerWeapon.DamageScale / ReloadTimeScale). Level 1 = the weapons' own numbers.
 public class WeaponProgress : MonoBehaviour
@@ -18,7 +18,7 @@ public class WeaponProgress : MonoBehaviour
     {
         [Tooltip("Damage of every hit is multiplied by this")] public float damage = 1f;
         [Tooltip("A reload takes this share of the weapon's reload time")] public float reload = 1f;
-        [Tooltip("Cost to buy this level")] public int sandCost, stoneCost;
+        [Tooltip("Cost to buy this level")] public int sandCost, stoneCost, metalCost;
     }
 
     [Min(1)] public int level = 1;
@@ -49,26 +49,30 @@ public class WeaponProgress : MonoBehaviour
         stone = levels[level].stoneCost;
     }
 
+    /// The price of the next level, material by material (empty at max level).
+    public void NextBill(List<MaterialCost> into)
+    {
+        into.Clear();
+        if (IsMax) return;
+        Bill.Add(into, ResourceKind.Sand, levels[level].sandCost);
+        Bill.Add(into, ResourceKind.Stone, levels[level].stoneCost);
+        Bill.Add(into, ResourceKind.Metal, levels[level].metalCost);
+    }
+
+    readonly List<MaterialCost> bill = new List<MaterialCost>();
+
     public bool CanAfford()
     {
         if (IsMax) return false;
-        if (BuildMode.FreeBuild) return true;
-        var e = Economy.Instance;
-        if (e == null) return false;
-        NextCost(out int sand, out int stone);
-        return e.Get(ResourceKind.Sand) >= sand && e.Get(ResourceKind.Stone) >= stone;
+        NextBill(bill);
+        return Bill.CanPay(bill);
     }
 
     public bool TryUpgrade()
     {
         if (!CanAfford()) return false;
-        if (!BuildMode.FreeBuild)
-        {
-            NextCost(out int sand, out int stone);
-            var e = Economy.Instance;
-            e.TrySpend(ResourceKind.Sand, sand);
-            e.TrySpend(ResourceKind.Stone, stone);
-        }
+        NextBill(bill);
+        if (!Bill.Pay(bill)) return false;
         level++;
         Apply();
         return true;
@@ -102,7 +106,7 @@ public class WeaponProgress : MonoBehaviour
         var inv = CultureInfo.InvariantCulture;
         if (def != null)
         {
-            float dmg = Mathf.Approximately(l.damage, 1f) ? def.damage : Mathf.Max(1f, Mathf.Round(def.damage * l.damage));
+            float dmg = (def.mode == WeaponMode.Beam ? Mathf.Max(def.damage, def.damageMax) : def.damage) * l.damage;   // a beam: when it is hot
             into.Add(new KeyValuePair<string, string>("DAMAGE", dmg.ToString("0.#", inv)));
             into.Add(new KeyValuePair<string, string>("RELOAD", (def.reloadTime * l.reload).ToString("0.0", inv) + "s"));
         }

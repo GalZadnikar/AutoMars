@@ -160,8 +160,7 @@ public class TntRock : MonoBehaviour
             detLabel.fontStyle = FontStyles.Bold;
             detLabel.alignment = TextAlignmentOptions.Center;
             detLabel.textWrappingMode = TextWrappingModes.NoWrap;
-            detLabel.outlineWidth = 0.24f;
-            detLabel.outlineColor = new Color32(30, 22, 18, 255);
+            UIKit.Outlined(detLabel);
             detLabel.rectTransform.sizeDelta = new Vector2(10f, 2f);
             detLabel.sortingOrder = 15;
             detLabel.text = "DETONATOR";
@@ -240,6 +239,26 @@ public class TntRock : MonoBehaviour
     public void ChargeNow()
     {
         if (started && Current == Phase.NeedsCharge) ring.PayNow();
+    }
+
+    /// The rock is blown up where he stands, without the charge and the detonator (debug).
+    public void BlowNow()
+    {
+        if (!started || Current == Phase.Detonating || Current == Phase.Done) return;
+        ring.Close();
+        ClearGhost();
+        if (detRing != null) detRing.enabled = false;
+        if (detLabel != null) detLabel.gameObject.SetActive(false);
+        Current = Phase.Detonating;
+        StartCoroutine(BlowRoutine());
+    }
+
+    IEnumerator BlowRoutine()
+    {
+        yield return Blast();
+        Current = Phase.Done;
+        doneT = 0f;
+        onExploded.Invoke();
     }
 
     /// The rock is back and the charge is see-through again (test scenes; also in the debug menu).

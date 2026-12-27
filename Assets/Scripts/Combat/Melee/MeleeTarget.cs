@@ -11,7 +11,31 @@ public class MeleeTarget : MonoBehaviour
     public static readonly List<MeleeTarget> All = new List<MeleeTarget>();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { All.Clear(); flashMat = null; }
+    static void ResetStatics() { All.Clear(); flashMat = null; Smashed = null; near.Clear(); nearTill = -1f; nearOf = 0; }
+
+    /// The targets within `NearRange` metres of a point near the player. The list is made again a few times a second:
+    /// there are hundreds of pieces of scrap in the world, and going through all of them every frame costs time on a phone.
+    public const float NearRange = 10f;
+    static readonly List<MeleeTarget> near = new List<MeleeTarget>();
+    static Vector3 nearAt;
+    static float nearTill = -1f;
+    static int nearOf;
+    public static List<MeleeTarget> Near(Vector3 p)
+    {
+        if (Time.time < nearTill && All.Count == nearOf && (p - nearAt).sqrMagnitude < 1f) return near;
+        nearTill = Time.time + 0.2f;
+        nearAt = p;
+        nearOf = All.Count;
+        near.Clear();
+        for (int i = 0; i < All.Count; i++)
+        {
+            var t = All[i];
+            if (t == null) continue;
+            Vector3 d = t.transform.position - p;
+            if (d.x * d.x + d.z * d.z < NearRange * NearRange) near.Add(t);
+        }
+        return near;
+    }
 
     [Tooltip("The part that flashes, squashes and disappears when broken (default: the first child)")]
     public Transform visual;
@@ -48,6 +72,11 @@ public class MeleeTarget : MonoBehaviour
     public float breakFXSize = 1.3f;
     [Tooltip("Seconds until it comes back after being destroyed (0 = it stays destroyed)")]
     public float respawnDelay = 2.5f;
+    [Tooltip("It only comes back while the player is at least this far away (m), so nothing pops up next to him. 0 = anywhere")]
+    public float respawnAway;
+
+    /// Something was smashed to pieces (rocks, scrap, crates; not enemies).
+    public static event System.Action<MeleeTarget> Smashed;
 
     public Health HP => hp;
     public bool Alive => !broken && hp != null && !hp.IsDead && isActiveAndEnabled;
@@ -135,7 +164,7 @@ public class MeleeTarget : MonoBehaviour
         if (!Alive) return false;
         float done = hp.Damage(damage, source);   // the last hit runs Break() from inside here
         if (done <= 0f) return false;
-        DamageNumber.Spawn(transform.position + Vector3.up * (hp.barHeight + 0.4f), done, broken);
+        DamageNumber.Hit(hp, done, DamageNumber.Grade, broken);
         CombatFX.MeleeHit(point, -dir, debrisColor, broken ? fxSize * 1.6f : fxSize);
         if (broken && breakOnDeath) return true;
 
@@ -193,6 +222,7 @@ public void Deflect(Vector3 point, Vector3 dir, Sprite toolIcon)
         barWasShown = hp.showBar;
         hp.showBar = false;
         SetShown(false);
+        Smashed?.Invoke(this);
         if (respawnDelay > 0f) respawnT = respawnDelay;
         else Destroy(gameObject);
     }
@@ -241,7 +271,12 @@ public void Deflect(Vector3 point, Vector3 dir, Sprite toolIcon)
         if (broken && respawnT > 0f)
         {
             respawnT -= Time.deltaTime;
-            if (respawnT <= 0f) Respawn();
+            if (respawnT <= 0f)
+            {
+                if (respawnAway > 0f && PlayerHealth.Instance != null
+                    && (PlayerHealth.Instance.transform.position - transform.position).sqrMagnitude < respawnAway * respawnAway) respawnT = 2f;
+                else Respawn();
+            }
         }
     }
 

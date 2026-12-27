@@ -6,6 +6,9 @@ using UnityEngine;
 /// combat drone comes within `detectRange` it attacks the current target; if the target leaves `loseRange` (or the
 /// leash around home) it switches to the nearest other target, otherwise flies home and calms down.
 /// Same flight idea as CombatDrone: the root stays on the ground, the model hovers above it.
+/// It comes into the light of its target before it shoots, and every shot is announced: a red aiming line follows the
+/// target, stands still for a moment, then the shot flies along it. Who keeps moving is not hit (so the rapid gun, which
+/// shoots on the move, is the weapon against drones); who stands still is.
 /// Broken / dead bots and a knocked-out player are not targets. Spawn with EnemyDrone.Spawn(pos, home) or an EnemySpawner,
 /// or drag Assets/Resources/Enemies/Enemy Drone.prefab into the scene (home = where it stands at start).
 [RequireComponent(typeof(Health))]
@@ -28,7 +31,10 @@ public class EnemyDrone : MonoBehaviour
     public float detectRange = 13f;
     [Tooltip("A target further away than this is dropped")]
     public float loseRange = 18f;
-    public float attackRange = 11f;
+    [Tooltip("Shoots from this close. Keep it inside the player's sight (about 7 m), or he is hit out of the dark")]
+    public float attackRange = 7f;
+    [Tooltip("How far away it stays from its target, as a share of Attack Range")]
+    [Range(0.3f, 1f)] public float keepAway = 0.8f;
 
     [Header("Flight")]
     public float hoverHeight = 2.5f;
@@ -42,8 +48,15 @@ public class EnemyDrone : MonoBehaviour
 
     [Header("Weapon")]
     public float damage = 6f;
+    [Tooltip("Shots per second (the time for aiming comes on top)")]
     public float fireRate = 1f;
-    public float shotSpeed = 17f;
+    public float shotSpeed = 15f;
+    [Tooltip("The red line follows the target for this long before a shot (s) ...")]
+    public float aimTime = 0.35f;
+    [Tooltip("... and then stands still for this long: time to step aside")]
+    public float lockTime = 0.25f;
+    [Tooltip("Size of its shots (m)")]
+    public float shotRadius = 0.17f;
     public float aimCone = 20f;
     public Color shotColor = new Color(1f, 0.25f, 0.2f);
 
@@ -55,7 +68,13 @@ public class EnemyDrone : MonoBehaviour
     public Health Target { get; private set; }
     public Health Health { get; private set; }
 
+    /// It is about to shoot (the red line is on).
+    public bool Loading => loadT > 0f;
+
     ShotSpec spec;
+    LineRenderer aimLine;
+    Vector3 aimAt;
+    float loadT;
     [SerializeField, HideInInspector] Transform model;   // built once (in code or when the prefab is made) and saved
     Vector3 modelBase, patrolTarget, lastPos, smoothVel;
     float hover, phase, fireT, scanT, patrolWait, recoil, losT;
@@ -109,7 +128,7 @@ public class EnemyDrone : MonoBehaviour
         Health = GetComponent<Health>();
         Health.OnDamaged += OnHit;
         Health.OnDied += OnDied;
-        spec = new ShotSpec { damage = damage, speed = shotSpeed, color = shotColor, radius = 0.12f, trailTime = 0.1f };
+        spec = new ShotSpec { damage = damage, speed = shotSpeed, color = shotColor, radius = shotRadius, trailTime = 0.14f };
         hover = hoverHeight;
         phase = Random.value * 10f;
         lastPos = transform.position;
@@ -120,7 +139,7 @@ public class EnemyDrone : MonoBehaviour
     }
 
     void OnEnable() { if (!All.Contains(this)) All.Add(this); }
-    void OnDisable() { All.Remove(this); }
+    void OnDisable() { All.Remove(this); StopAiming(); }
 
     IEnumerator Start()
     {
@@ -206,6 +225,7 @@ public class EnemyDrone : MonoBehaviour
     void OnDied()
     {
         Target = null;
+        StopAiming();
     }
 
     bool Valid(Health t) => Valid(t, loseRange);
@@ -243,6 +263,7 @@ public class EnemyDrone : MonoBehaviour
         }
         if (Target != null) Current = State.Aggro;
         else if (Current == State.Aggro) Current = State.Return;   // nothing left: back to the post
+        if (Current != State.Aggro && loadT > 0f) StopAiming();
 
         switch (Current)
         {
@@ -276,8 +297,10 @@ public class EnemyDrone : MonoBehaviour
         Vector3 to = tp - transform.position; to.y = 0f;
         float dist = to.magnitude;
 
-        // keep about 70 % of weapon range away, never outside the leash circle around home
-        float stand = attackRange * 0.7f;
+        if (loadT > 0f) { Aim(to, dt); return; }   // hovers on the spot while it aims
+
+        // keeps its distance, never outside the leash circle around home
+        float stand = attackRange * keepAway;
         Vector3 want = dist > stand ? tp - to / Mathf.Max(0.01f, dist) * stand : transform.position;
         Vector3 off = want - home; off.y = 0f;
         if (off.magnitude > leashRadius) want = home + off.normalized * leashRadius;
@@ -290,11 +313,57 @@ public class EnemyDrone : MonoBehaviour
         if (dist > attackRange || !hasLos || fireT > 0f) return;
         if (to.sqrMagnitude > 0.01f && Vector3.Angle(fwd, to) > aimCone) return;
 
-        fireT = 1f / Mathf.Max(0.05f, fireRate);
-        spec.damage = damage; spec.speed = shotSpeed; spec.color = shotColor;
-        Vector3 muzzle = model != null ? model.position + transform.forward * 0.6f : Eye;
-        Projectile.Fire(muzzle, Target, spec, Team.Enemy, gameObject);
-        recoil = 1f;
+        loadT = Mathf.Max(0.01f, aimTime + lockTime);
+        aimAt = Target.AimPoint;
+        Aim(to, 0f);
+    }
+
+    Vector3 Muzzle => model != null ? model.position + transform.forward * 0.6f : Eye;
+
+    /// The red line: follows the target, stands still, then the shot flies along it.
+    void Aim(Vector3 to, float dt)
+    {
+        loadT -= dt;
+        bool locked = loadT <= lockTime;
+        if (!locked) { Face(to, dt); aimAt = Target.AimPoint; }
+        Vector3 from = Muzzle;
+        if (loadT <= 0f)
+        {
+            StopAiming();
+            fireT = 1f / Mathf.Max(0.05f, fireRate);
+            spec.damage = damage; spec.speed = shotSpeed; spec.color = shotColor; spec.radius = shotRadius;
+            Projectile.Fire(from, aimAt - from, spec, Team.Enemy, gameObject, Target);
+            recoil = 1f;
+            return;
+        }
+        if (aimLine == null)
+        {
+            var go = new GameObject("Aim");
+            go.transform.SetParent(transform, false);
+            aimLine = go.AddComponent<LineRenderer>();
+            aimLine.sharedMaterial = Resources.Load<Material>("FX/ParticleSolid");
+            aimLine.positionCount = 2;
+            aimLine.numCapVertices = 2;
+            aimLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            aimLine.receiveShadows = false;
+        }
+        aimLine.enabled = true;
+        // a little past the target, so that it reads as a line through him
+        Vector3 dir = aimAt - from;
+        aimLine.SetPosition(0, from);
+        aimLine.SetPosition(1, aimAt + dir.normalized * 0.6f);
+        // thin while it searches, thick and bright once it stands still
+        float k = locked ? 1f : 0.25f + 0.25f * Mathf.Clamp01(1f - (loadT - lockTime) / Mathf.Max(0.01f, aimTime));
+        aimLine.widthMultiplier = locked ? 0.17f : 0.09f;
+        Color c = new Color(shotColor.r, shotColor.g * 0.75f, shotColor.b * 0.7f);   // a full red, also on bright sand
+        aimLine.startColor = new Color(c.r, c.g, c.b, k);
+        aimLine.endColor = new Color(c.r, c.g, c.b, k * 0.75f);
+    }
+
+    void StopAiming()
+    {
+        loadT = 0f;
+        if (aimLine != null) aimLine.enabled = false;
     }
 
     /// Moves on the ground plane (the model hovers). Returns true while still travelling.

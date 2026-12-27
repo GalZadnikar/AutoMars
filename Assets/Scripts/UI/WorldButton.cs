@@ -1,4 +1,5 @@
 using System;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -17,6 +18,30 @@ public class WorldButton : MonoBehaviour
     Camera cam;
     float appear;
     bool inited;
+
+    /// A floating button in the look of the UI kit: green for the one thing to do here, blue for something extra.
+    /// Null when the scene has no UI kit (the callers then make their old one).
+    public static WorldButton MakeKit(string name, string text, out TMP_Text label, bool green = true)
+    {
+        label = null;
+        var kit = UIKitTheme.Get();
+        var canvas = GameObject.Find("UI Canvas");
+        if (kit == null || canvas == null || (green ? kit.btnGreen : kit.btnBlue) == null) return null;
+        var prompts = canvas.transform.Find("Prompts");
+        var b = UIKit.Btn(name, prompts != null ? prompts : canvas.transform, green ? kit.btnGreen : kit.btnBlue, text, 20f, out var t);
+        t.textWrappingMode = TextWrappingModes.NoWrap;
+        var rt = (RectTransform)b.transform;
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.sizeDelta = new Vector2(Mathf.Max(96f * UIKit.K, t.GetPreferredValues(text).x + 40f * UIKit.K), 46f * UIKit.K);
+        var face = b.GetComponent<Image>();
+        if (face.sprite.border.x > 0f) { face.type = Image.Type.Sliced; face.pixelsPerUnitMultiplier = face.sprite.border.x * 100f / (face.sprite.pixelsPerUnit * 18f * UIKit.K); }
+        b.gameObject.layer = 5;
+        b.gameObject.SetActive(false);
+        var w = b.gameObject.AddComponent<WorldButton>();
+        w.button = b;
+        label = t;
+        return w;
+    }
 
     void Init()
     {

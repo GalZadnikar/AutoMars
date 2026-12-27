@@ -48,8 +48,13 @@ public class BaseDiscovery : MonoBehaviour
         foreach (var c in GetComponentsInChildren<Canvas>(true)) c.enabled = on;
     }
 
+    /// The camera shows it to him from afar: from now on it is drawn, but it stays dark, off the minimap and "not found"
+    /// until he walks up to it.
+    public void Glimpse() { if (!Discovered && hideUntilFound) Show(true); }
+
     void Start()
     {
+        if (!Discovered && hideUntilFound) Show(false);   // once more: parts that the others made meanwhile (the letters of its sign)
         // no tutorial running (skipped, a later start): the base is known from the beginning
         if (!TutorialFlow.Running && !Discovered && !mustBeFound)
         {

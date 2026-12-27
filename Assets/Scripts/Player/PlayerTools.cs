@@ -5,8 +5,8 @@ public enum PlayerTool { Pickaxe, Gun, Shovel, Weapon, None }
 /// What the player holds: the pickaxe (rocks), or his sand tool - the shovel (stage 1) or the suction gun (later).
 /// Only one is out at a time.
 ///  - `sandTool` is the progression state: which tool he owns for sand.
-///  - Auto switch (default): the pickaxe comes out next to something to smash, the sand tool next to sand.
-///    Away from both, the last tool stays in the hands.
+///  - Auto switch (default): the pickaxe comes out next to something to smash, the sand tool next to sand; what he can
+///    reach comes first, then what is nearer. Away from both, the last tool stays in the hands.
 ///  - The weapon (weapon slot, PlayerWeapon) comes out when an enemy is near; that wins over the other tools.
 ///  - Toggle() / Equip() switch by hand (for a button); that turns auto switching off until SetAuto(true).
 /// While the gun is out both arms are pointed at it after the Animator has run, so it is held in the hands
@@ -59,6 +59,7 @@ public class PlayerTools : MonoBehaviour
 
     void Awake()
     {
+        pc = GetComponent<JoystickPlayerController>();
         melee = GetComponent<PlayerMelee>();
         shovel = GetComponent<PlayerShovel>();
         if (weapon == null) weapon = GetComponent<PlayerWeapon>();
@@ -157,13 +158,7 @@ public class PlayerTools : MonoBehaviour
         {
             if (!Has(tool) || (tool == PlayerTool.None && Fallback() != PlayerTool.None)) Set(Fallback());
             else if (tool != PlayerTool.Pickaxe && tool != PlayerTool.Weapon && tool != PlayerTool.None && tool != sandTool) Set(sandTool);   // holding a sand tool he no longer uses
-            else if (sinceSwitch >= minSwitchTime)
-            {
-                if (EnemyNear()) Set(PlayerTool.Weapon);
-                // while the shovel is biting into sand a rock only takes over once it is really in reach (no flicker at the edge)
-                else if (hasPickaxe && TargetNear(ShovelDigging ? 0f : pickaxeNear)) Set(PlayerTool.Pickaxe);
-                else if (hasSandTool && SandNear()) Set(sandTool);
-            }
+            else if (sinceSwitch >= minSwitchTime) Choose();
         }
         Apply();   // also keeps a gun that was (re)built later in the right state
         // tough sand shows its lock while the sand tool he owns is too weak for it
@@ -178,39 +173,83 @@ public class PlayerTools : MonoBehaviour
         return HasWeapon && Targeting.FindNearest(Team.Enemy, transform.position, weapon.Range + weaponNear) != null;
     }
 
-    bool ShovelDigging => tool == PlayerTool.Shovel && shovel != null && shovel.Digging;
-
-    /// A melee target within reach + `near`. One still behind sand from here doesn't count (buried, or the sand between
-    /// him and it not dug yet): it can't be hit, and a buried rock used to pull the pickaxe out over the sand around it.
-    /// (The sand right under a rock can never be dug - SandField marks it hidden - so the near side is what is tested.)
-    bool TargetNear(float near)
+    /// Which tool fits what is around him: what he can reach right now comes first, then what is nearer.
+    /// (There is scrap everywhere. A piece three metres away must not take the shovel out of his hands while he stands
+    /// in front of sand, and one that lies next to a sand wall must not keep him from walking into it.)
+    void Choose()
     {
-        if (melee == null) return false;
-        var all = MeleeTarget.All;
+        if (EnemyNear()) { Set(PlayerTool.Weapon); return; }
+        bool shovelling = sandTool == PlayerTool.Shovel;
+        bool sandOk = hasSandTool && (shovelling ? shovel != null : gun != null) && !(gun != null && gun.IsFull);
+        float reach = !sandOk ? 0f : shovelling ? shovel.reach : gun.range;
+        if (Time.time >= lookAgain)
+        {
+            lookAgain = Time.time + 0.1f;
+            sandAway = sandOk ? SandDistance(reach + (shovelling ? shovelNear : gunNear)) : Far;
+        }
+        float rockAway = Far, hardAway = Far;
+        if (hasPickaxe && melee != null) RockDistance(out rockAway, out hardAway);
+        bool sand = sandOk && sandAway <= reach * 0.8f;
+
+        // walking into sand: the sand tool, or he would only bump into it
+        bool walking = pc != null && pc.RawInput.magnitude > pc.deadZone;
+        if (sand && walking && SandField.BlockedAt(transform.position + transform.forward * 0.95f)) { Set(sandTool); return; }
+        if (melee != null && rockAway <= melee.range) { Set(PlayerTool.Pickaxe); return; }
+        if (sand) { Set(sandTool); return; }
+        if (melee != null && hardAway <= melee.range) { Set(PlayerTool.Pickaxe); return; }   // too hard: he tries, and sees which level it needs
+
+        // nothing in reach yet: get ready for the nearer one (what he holds stays a little longer)
+        float r = melee != null && rockAway <= melee.range + pickaxeNear ? rockAway - (tool == PlayerTool.Pickaxe ? 0.5f : 0f) : Far;
+        float s = sandAway < Far ? sandAway - (tool == sandTool ? 0.5f : 0f) : Far;
+        if (r < Far && r <= s) Set(PlayerTool.Pickaxe);
+        else if (s < Far) Set(sandTool);
+    }
+
+    const float Far = 900f;
+    static readonly float[] Rings = { 0.3f, 0.7f, 1.1f, 1.5f, 2.1f, 2.8f, 3.6f, 4.6f, 6f };
+    JoystickPlayerController pc;
+    float sandAway = Far, lookAgain;
+
+    /// Metres to the edge of the nearest thing to smash (hard = one that needs a better pickaxe). One still behind sand
+    /// from here doesn't count (buried, or the sand between him and it not dug yet): it can't be hit, and a buried rock
+    /// used to pull the pickaxe out over the sand around it.
+    /// (The sand right under a rock can never be dug - SandField marks it hidden - so the near side is what is tested.)
+    void RockDistance(out float best, out float hard)
+    {
+        best = hard = Far;
+        var all = MeleeTarget.Near(transform.position);
         for (int i = 0; i < all.Count; i++)
         {
             var t = all[i];
             if (t == null || !t.Alive) continue;
             Vector3 d = t.transform.position - transform.position; d.y = 0f;
-            if (d.magnitude - t.radius > melee.range + near) continue;
+            float e = d.magnitude - t.radius;
+            bool tooHard = t.TooHardFor(melee.power);
+            if (e > melee.range + pickaxeNear || e >= (tooHard ? hard : best)) continue;
             if (d.sqrMagnitude > 0.0001f && SandField.BlockedAt(t.transform.position - d.normalized * (t.radius + 0.35f))) continue;
-            return true;
+            if (tooHard) hard = e; else best = e;
         }
-        return false;
     }
 
-    bool SandNear()
+    /// Metres to the nearest sand that is really there (a field that is half dug out is not sand all over).
+    float SandDistance(float max)
     {
-        if (gun != null && gun.IsFull) return false;
-        float reach;
-        if (sandTool == PlayerTool.Shovel) { if (shovel == null) return false; reach = shovel.reach + shovelNear; }
-        else { if (gun == null) return false; reach = gun.range + gunNear; }
+        Vector3 p = transform.position;
+        float best = Far;
         for (int i = 0; i < SandField.All.Count; i++)
         {
             var f = SandField.All[i];
-            if (f != null && !f.IsCleared && f.DistanceTo(transform.position) <= reach) return true;
+            if (f == null || f.IsCleared || f.DistanceTo(p) > max) continue;
+            for (int k = 0; k < Rings.Length && Rings[k] <= max && Rings[k] < best; k++)
+                for (int a = 0; a < 12; a++)
+                {
+                    float w = a * Mathf.PI / 6f;
+                    if (f.AmountAt(new Vector3(p.x + Mathf.Cos(w) * Rings[k], p.y, p.z + Mathf.Sin(w) * Rings[k])) <= 0.2f) continue;
+                    best = Rings[k];
+                    break;
+                }
         }
-        return false;
+        return best;
     }
 
     // after the Animator: point the arms at the gun

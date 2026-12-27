@@ -20,7 +20,10 @@ MonoBehaviour:
   levelRowLabel: Player Level
   hasSlots: 0
   shownStats: 0100000002000000030000000000000007000000
-  levelCosts: 19000000320000005a0000008c000000c8000000
+  robotType: 1
+  unitWord: BOT
+  baseStats: []
+  levelCosts: 3c00000078000000c80000002c010000c2010000
   perLevel:
   - stat: 1
     op: 0

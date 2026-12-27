@@ -45,6 +45,14 @@ public class PayRing : MonoBehaviour
     public float Paid01 => Total > 0 ? PaidUnits / (float)Total : 1f;
     /// The player stands in the circle right now.
     public bool PlayerInside { get; private set; }
+    /// How much of this material is still to be paid (0 while the circle is closed).
+    public int LeftOf(ResourceKind kind)
+    {
+        int n = 0;
+        if (IsOpen)
+            for (int i = 0; i < costs.Count; i++) if (costs[i].kind == kind) n += costs[i].amount - paid[i];
+        return n;
+    }
 
     readonly List<MaterialCost> costs = new List<MaterialCost>();
     readonly List<TextMeshPro> slotText = new List<TextMeshPro>();
@@ -161,24 +169,13 @@ public class PayRing : MonoBehaviour
         t.fontStyle = FontStyles.Bold;
         t.alignment = align;
         t.textWrappingMode = TextWrappingModes.NoWrap;
-        t.outlineWidth = 0.25f;
-        t.outlineColor = new Color32(20, 30, 45, 255);
+        UIKit.Outlined(t);
         t.rectTransform.sizeDelta = new Vector2(width, 1.2f);
         t.sortingOrder = 15;
         return t;
     }
 
-    static Sprite Icon(UIKitTheme th, ResourceKind k)
-    {
-        switch (k)
-        {
-            case ResourceKind.Coins: return th.coin;
-            case ResourceKind.Gems: return th.gem;
-            case ResourceKind.Sand: return th.sand;
-            case ResourceKind.Bricks: return th.brick;
-            default: return th.stone;
-        }
-    }
+    static Sprite Icon(UIKitTheme th, ResourceKind k) => th.Of(k);
 
     void RefreshSign()
     {

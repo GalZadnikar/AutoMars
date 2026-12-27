@@ -168,7 +168,7 @@ MeleeTarget FindTarget()
         // something he can break always wins over something above the pickaxe's level
         MeleeTarget best = null, bestHard = null;
         float bestD = range, bestHardD = range;
-        var all = MeleeTarget.All;
+        var all = MeleeTarget.Near(transform.position);
         for (int i = 0; i < all.Count; i++)
         {
             var t = all[i];

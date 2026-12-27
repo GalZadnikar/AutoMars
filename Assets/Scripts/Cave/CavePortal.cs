@@ -82,6 +82,14 @@ public class CavePortal : MonoBehaviour
         DrawRings(inside && armed);
     }
 
+    /// Presses its button (testing: PlayBot).
+    public bool Press()
+    {
+        if (!buttonShown) return false;
+        Go();
+        return true;
+    }
+
     void Go()
     {
         hold = 0f;
@@ -120,6 +128,9 @@ public class CavePortal : MonoBehaviour
     /// A copy of one of the HUD's floating world buttons (UI Canvas/Prompts), with our text.
     WorldButton MakeButton()
     {
+        string text = !string.IsNullOrEmpty(buttonText) ? buttonText : kind == Kind.Entrance ? "ENTER CAVE" : "CLIMB OUT";
+        var kit = WorldButton.MakeKit(kind == Kind.Entrance ? "CaveEnterButton" : "CaveClimbButton", text, out _);
+        if (kit != null) return kit;
         WorldButton src = null;
         foreach (var wb in FindObjectsByType<WorldButton>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             if (wb.transform.parent != null && wb.transform.parent.name == "Prompts") { src = wb; break; }
@@ -128,7 +139,7 @@ public class CavePortal : MonoBehaviour
         go.name = kind == Kind.Entrance ? "CaveEnterButton" : "CaveClimbButton";
         go.SetActive(false);
         var label = go.GetComponentInChildren<TMP_Text>(true);
-        if (label != null) label.text = !string.IsNullOrEmpty(buttonText) ? buttonText : kind == Kind.Entrance ? "ENTER CAVE" : "CLIMB OUT";
+        if (label != null) label.text = text;
         var b = go.GetComponent<WorldButton>();
         if (b.button != null) b.button.onClick.RemoveAllListeners();
         return b;

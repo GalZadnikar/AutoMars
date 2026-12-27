@@ -45,6 +45,7 @@ public class UIKitTheme : ScriptableObject
 
     [Header("Icons")]
     public Sprite coin, gem, sand, stone, brick, heart, air, bullet, emptyGun, statArrow;
+    public Sprite scrap, metal;
     public Sprite settings, building, rocket, exclaim, baseIcon;
 
     static UIKitTheme cached;
@@ -61,5 +62,20 @@ public class UIKitTheme : ScriptableObject
         looked = true;
         cached = Resources.Load<UIKitTheme>("UIKitTheme");
         return cached;
+    }
+
+    /// The picture of a material (coins, sand, metal ...).
+    public Sprite Of(ResourceKind k)
+    {
+        switch (k)
+        {
+            case ResourceKind.Coins: return coin;
+            case ResourceKind.Gems: return gem;
+            case ResourceKind.Sand: return sand;
+            case ResourceKind.Bricks: return brick;
+            case ResourceKind.Scrap: return scrap != null ? scrap : stone;
+            case ResourceKind.Metal: return metal != null ? metal : stone;
+            default: return stone;
+        }
     }
 }

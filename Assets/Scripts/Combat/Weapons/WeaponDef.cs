@@ -9,6 +9,8 @@ public class WeaponDef : ScriptableObject
 {
     [Header("Identity")]
     public string displayName = "PISTOL";
+    [Tooltip("The weapon he starts with: with both slots full, a new weapon takes the place of this one")]
+    public bool starter;
     [Tooltip("Shown on the HUD tile")]
     public Sprite icon;
     [Tooltip("Colour of the muzzle light, the pickup ring and the toast")]
@@ -55,6 +57,62 @@ public class WeaponDef : ScriptableObject
     public float splashDamage;
     [Tooltip("How much of an enemy's normal knockback one hit gives (1 = same as a pickaxe blow)")]
     [Range(0f, 1.5f)] public float knockback = 0.3f;
+
+    [Header("What it is good at")]
+    [Tooltip("One short line for the pickup and the popups: BREAKS ARMOUR, FIRES ON THE MOVE ...")]
+    public string role = "ALL-ROUND";
+    [Tooltip("Damage against small enemies that come in packs is multiplied by this")]
+    public float vsSwarm = 1f;
+    [Tooltip("... against armoured enemies (on top of the armour itself)")]
+    public float vsArmour = 1f;
+    [Tooltip("... against drones")]
+    public float vsFlying = 1f;
+    [Tooltip("... against bosses")]
+    public float vsBoss = 1f;
+    [Tooltip("Goes through armour, and every hit knocks one armour plate off")]
+    public bool breaksArmour;
+    [Tooltip("Every hit makes a (not too big) enemy stagger: its attack is interrupted")]
+    public bool staggers;
+    [Tooltip("He shoots while walking: he faces the enemy and walks backwards or sideways")]
+    public bool fireWhileMoving;
+    [Tooltip("Walk speed while he shoots on the move (share of normal)")]
+    [Range(0.3f, 1f)] public float moveFireSpeed = 0.75f;
+    [Tooltip("Damage left at the end of the range (1 = the same everywhere, 0.4 = strong only up close)")]
+    [Range(0.1f, 1f)] public float farDamage = 1f;
+    [Tooltip("A killed enemy is thrown this hard away from the shot (m/s). 0 = it just falls")]
+    public float launch = 2f;
+    [Tooltip("The flying shot drags enemies within this distance along with it (m). 0 = off")]
+    public float pull;
+    [Tooltip("Sets the enemy on fire: damage per second and how long")]
+    public float burnPerSecond;
+    public float burnTime = 2.5f;
+
+    /// Damage factor against a kind of enemy.
+    public float Against(EnemyClass k)
+    {
+        switch (k)
+        {
+            case EnemyClass.Swarm: return vsSwarm;
+            case EnemyClass.Armoured: return vsArmour;
+            case EnemyClass.Flying: return vsFlying;
+            case EnemyClass.Boss: return vsBoss;
+            default: return 1f;
+        }
+    }
+
+    /// How well it does against this enemy as it stands there now (1 = normal; armour counts).
+    public float Fit(Health h)
+    {
+        if (h == null) return 1f;
+        float k = Against(EnemyTraits.KindOf(h));
+        var t = EnemyTraits.Of(h);
+        if (t != null && t.Armoured && !breaksArmour)
+        {
+            float d = Mathf.Max(0.1f, damage * PlayerWeapon.DamageScale * k);
+            k *= Mathf.Max(0.15f, (d - t.armour) / d);
+        }
+        return k;
+    }
 
     [Header("Beam (only when Mode = Beam)")]
     [Tooltip("Laser prefab (Hovl 3D Lasers Pack: a LineRenderer with Flash and Hit children)")]

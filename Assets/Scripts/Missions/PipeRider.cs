@@ -161,6 +161,14 @@ public class PipeRider : MonoBehaviour
                 best = d; nearMission = m; nearIndex = i; nearT = u;
             }
         }
+        // where a piece has to be built or repaired right now the button would only hide the price
+        if (nearMission != null)
+            foreach (var s in nearMission.sections)
+            {
+                if (s == null || s.Current == PipeSection.State.Built) continue;
+                Vector3 d = s.transform.TransformPoint(s.ringOffset) - me; d.y = 0f;
+                if (d.sqrMagnitude < 4.5f * 4.5f) return false;
+            }
         return nearMission != null;
     }
 
@@ -279,6 +287,8 @@ public class PipeRider : MonoBehaviour
     // the same look as the other world buttons (a copy of BUILD BOTS); a plain one when the scene has none
     bool MakeButton()
     {
+        button = WorldButton.MakeKit("RideButton", dropText, out buttonLabel, false);   // (as wide as the longer text)
+        if (button != null) return true;
         var pi = GetComponent<PlayerInteractions>();
         GameObject go;
         if (pi != null && pi.factoryButton != null)

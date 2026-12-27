@@ -82,8 +82,12 @@ public class KeeperRescue : MonoBehaviour
     [Header("Rules")]
     [Tooltip("If the player doesn't own the tool this outpost upgrades, the keeper gives it to him")]
     public bool giveToolIfMissing = true;
-    [Tooltip("The first upgrade never gets stuck: the missing sand / stone is added")]
+    [Tooltip("The first upgrade never gets stuck: the missing sand / stone / metal is added")]
     public bool topUpCost = true;
+    [Tooltip("On = the rescue ends with the first upgrade at his counter (the hand taps UPGRADE). Off = it ends when he is back behind his counter; paying for the upgrade is a goal of its own (Journey)")]
+    public bool endsWithUpgrade = true;
+    [Tooltip("Goal while he follows the player home, when the rescue doesn't end with the upgrade")]
+    public string escortGoal = "TAKE HIM BACK TO HIS SHOP";
     public int rescueCoins = 10;
     public int upgradeCoins = 10;
     [Tooltip("Seconds after the repair before the rescue starts")]
@@ -181,7 +185,8 @@ public class KeeperRescue : MonoBehaviour
     bool Busy()
     {
         return TutorialFlow.Running || (Active != null && Active != this) || GoalReveal.Playing || UIState.Cinematic
-            || UIState.ModalOpen || CaveTrip.Busy || CrashArrival.Active || PlayerHealth.KnockedOut;
+            || UIState.ModalOpen || CaveTrip.Busy || CrashArrival.Active || PlayerHealth.KnockedOut
+            || AttackDirector.Attacking || MissionCamera.Playing;
     }
 
     // ------------------------------------------------------------------ the goals
@@ -228,7 +233,7 @@ public class KeeperRescue : MonoBehaviour
         while (puppet != null && (!landed || puppet.pose == KeeperPuppet.Pose.Cheer)) yield return null;
         if (puppet != null) puppet.Follow(player, followDistance);
         Sprite uIcon = upgradeIcon != null ? upgradeIcon : OutpostOffer.Icon(site.kind);
-        GoalBanner.Show(UpgradeTitle, uIcon);
+        GoalBanner.Show(endsWithUpgrade ? UpgradeTitle : escortGoal, uIcon);
         Vector3 front = site.ToWorld(new Vector3(0f, 0f, -site.padSize.y * 0.5f - 0.6f));
         GuideArrow.Point(front, 1.5f);
         while (!skip && !site.InBuiltZone(player.position, 0.3f)) yield return null;
@@ -237,6 +242,14 @@ public class KeeperRescue : MonoBehaviour
         if (puppet != null && !skip) puppet.GoTo(PathToCounter(puppet.transform.position), site.keeper.transform.rotation, () => home = true);
         while (!home && !skip && puppet != null) yield return null;
         TakeOver();
+        if (!endsWithUpgrade)
+        {
+            yield return new WaitForSeconds(0.4f);
+            yield return GoalBanner.Complete(upgradeCoins);
+            phase = Phase.Done;
+            if (Active == this) Active = null;
+            yield break;
+        }
 
         // 4 ---- the popup is up: the hand taps UPGRADE
         phase = Phase.Upgrade; skip = false;
@@ -349,8 +362,7 @@ public class KeeperRescue : MonoBehaviour
         tmp.textWrappingMode = TextWrappingModes.NoWrap;
         tmp.rectTransform.sizeDelta = new Vector2(8f, 2f);
         tmp.color = new Color(1f, 0.22f, 0.18f);
-        tmp.outlineWidth = 0.28f;
-        tmp.outlineColor = new Color32(45, 12, 10, 255);
+        UIKit.Outlined(tmp);
         tmp.sortingOrder = 25;
         go.AddComponent<Billboard>();
         helpLabel = go.transform;
@@ -699,10 +711,13 @@ public class KeeperRescue : MonoBehaviour
         if (!topUpCost || OutpostOffer.IsMax(site.kind) || OutpostOffer.CanAfford(site.kind)) return;
         var eco = Economy.Instance;
         if (eco == null) return;
-        OutpostOffer.NextCost(site.kind, out int sand, out int stone);
-        int ms = sand - eco.Get(ResourceKind.Sand), mt = stone - eco.Get(ResourceKind.Stone);
-        if (ms > 0) eco.Add(ResourceKind.Sand, ms);
-        if (mt > 0) eco.Add(ResourceKind.Stone, mt);
+        var bill = new List<MaterialCost>();
+        OutpostOffer.NextBill(site.kind, bill);
+        foreach (var c in bill)
+        {
+            int miss = c.amount - eco.Get(c.kind);
+            if (miss > 0) eco.Add(c.kind, miss);
+        }
     }
 
     static Vector3 Flat(Vector3 v) { v.y = 0f; return v; }

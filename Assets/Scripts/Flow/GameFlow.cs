@@ -5,14 +5,15 @@ using UnityEngine.SceneManagement;
 ///
 ///   Intro          space cinematic, no controls (IntroCinematic)
 ///     | white flash, scene load
-///   GamePlay_Flow  crash arrival (CrashArrival), then the player has control
+///   GamePlay_Flow_LevelDesign  crash arrival (CrashArrival), then the player has control
 ///
 /// There is no save system yet, so every launch is a new game and starts with the intro (SKIP is on screen).
 /// With saves, "continue" would load the game scene directly and skip both cinematic parts.
 public static class GameFlow
 {
     public const string IntroScene = "Intro";
-    public const string GameScene = "GamePlay_Flow";
+    /// The level the intro opens. It has to be ticked in the Build Settings (Tools > AutoMars > Flow > Set Build Scenes).
+    public const string GameScene = "GamePlay_Flow_LevelDesign";
 
     /// Set by the intro right before it loads the game scene: the game scene starts with its crash arrival.
     public static bool ArrivingFromIntro;

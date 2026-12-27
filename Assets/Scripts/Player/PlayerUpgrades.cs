@@ -22,6 +22,14 @@ public class PlayerUpgrades : MonoBehaviour, IUpgradeBase
     [Tooltip("Metres per second")]
     public float moveSpeed = 4.2f;
 
+    [Header("Suit Lab")]
+    [Tooltip("What a suit level costs besides the sand (the sand is on the upgrade tree, Level Costs). Element 0 = level 3, element 1 = level 4 ... Level 2 costs only sand")]
+    public MaterialCost[] suitAlsoCosts =
+    {
+        new MaterialCost(ResourceKind.Metal, 12), new MaterialCost(ResourceKind.Stone, 40),
+        new MaterialCost(ResourceKind.Metal, 24), new MaterialCost(ResourceKind.Stone, 80),
+    };
+
     [Header("Workshop showcase")]
     [Tooltip("Model shown in the Workshop (the astronaut prefab)")]
     public GameObject previewPrefab;
@@ -33,6 +41,15 @@ public class PlayerUpgrades : MonoBehaviour, IUpgradeBase
     public BuildingUpgrades Upgrades => upgrades != null ? upgrades : (upgrades = GetComponent<BuildingUpgrades>());
     public StatBlock Current => Upgrades.Current;
     public int Level => Upgrades.Level;
+    /// What the next suit level costs besides the sand, or null.
+    public MaterialCost AlsoForNextLevel
+    {
+        get
+        {
+            int i = Level - 2;
+            return suitAlsoCosts != null && i >= 0 && i < suitAlsoCosts.Length && !Upgrades.IsMaxLevel ? suitAlsoCosts[i] : null;
+        }
+    }
 
     void Awake()
     {
@@ -70,14 +87,17 @@ public class PlayerUpgrades : MonoBehaviour, IUpgradeBase
             carrier.pickupInterval = 1f / Mathf.Max(0.1f, s[StatType.CollectRate]);
             carrier.depositInterval = 1f / Mathf.Max(0.1f, s[StatType.UnloadRate]);
         }
-        if (mover != null) mover.moveSpeed = s[StatType.MoveSpeed];
+        if (mover != null) mover.moveSpeed = s[StatType.MoveSpeed] + BaseUpgradePanel.WalkBonus;
+        var ph = GetComponent<PlayerHealth>();
+        if (ph != null) ph.SetSuit(Level);
 
         var pt = PipeTether.Instance;
         if (pt != null)
         {
             float baseRange = pt.RangeAt(Level);
             pt.bonusRange = baseRange >= Stats.NoLimit * 0.5f ? 0f : s[StatType.PipeRange] - baseRange;   // perks
-            if (pt.level < Level) pt.SetLevel(Level);    // also swaps the pipe for the H2O pump at its level (a base upgrade may already be higher)
+            // (where the bases have their own popup the pipe only grows there, for bricks)
+            if (pt.level < Level && BaseUpgradePanel.Instance == null) pt.SetLevel(Level);    // also swaps the pipe for the H2O pump at its level (a base upgrade may already be higher)
             else pt.SetLevel(pt.level);                  // redraw the range circle
         }
     }

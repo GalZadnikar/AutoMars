@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-/// One acid blob of a boss. The marker (a green circle) appears on the ground at once and fills up; the blob leaves
+/// One acid blob of a boss (or of a spitter, see EnemySpider > Spit). The marker (a green circle) appears on the ground at once and fills up; the blob leaves
 /// the boss's mouth so that it lands exactly when the marker is full: it hurts everything in the circle and leaves a
 /// puddle that hurts a little every half second for a while.
 public class BossSpit : MonoBehaviour
@@ -12,7 +12,8 @@ public class BossSpit : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics() { live.Clear(); blobMat = null; trailMat = null; }
 
-    EnemyBoss owner;
+    Component owner;
+    System.Func<Vector3> mouth;
     GameObject source;
     Vector3 from, to;
     float t, windUp, flight, radius, damage, puddleTime, puddleDps, puddleT, tickT;
@@ -26,11 +27,17 @@ public class BossSpit : MonoBehaviour
     /// A blob at `target` that lands in `windUp` seconds; it is in the air for the last `flight` of them.
     public static BossSpit Launch(EnemyBoss owner, Vector3 target, float windUp, float flight, float radius, float damage,
                                   float puddleTime, float puddleDps, Color color)
+        => Launch(owner, () => owner.Mouth, target, windUp, flight, radius, damage, puddleTime, puddleDps, color);
+
+    /// The same for anything with a mouth.
+    public static BossSpit Launch(Component owner, System.Func<Vector3> mouth, Vector3 target, float windUp, float flight, float radius, float damage,
+                                  float puddleTime, float puddleDps, Color color)
     {
         var go = new GameObject("Boss Spit");
         var s = go.AddComponent<BossSpit>();
         target.y = GroundUtil.Height(target, target.y);
         s.owner = owner;
+        s.mouth = mouth;
         s.source = owner != null ? owner.gameObject : null;
         s.to = target;
         s.windUp = Mathf.Max(0.2f, windUp);
@@ -66,7 +73,7 @@ public class BossSpit : MonoBehaviour
             {
                 if (owner == null) { Cancel(); return; }
                 launched = true;
-                from = owner.Mouth;
+                from = mouth();
                 blob = MakeBlob(from);
             }
             if (blob != null)
@@ -138,6 +145,14 @@ public class BossSpit : MonoBehaviour
             if (blobMat == null) { blobMat = new Material(Shader.Find("Universal Render Pipeline/Unlit")); blobMat.SetColor("_BaseColor", color); }
         }
         r.sharedMaterial = blobMat;
+        if (!(owner is EnemyBoss))
+        {
+            // a small spitter has its own colour of goo
+            var b = new MaterialPropertyBlock();
+            b.SetColor("_BaseColor", color);
+            r.SetPropertyBlock(b);
+            go.transform.localScale = Vector3.one * 0.42f;
+        }
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         var tr = go.AddComponent<TrailRenderer>();
         if (trailMat == null)

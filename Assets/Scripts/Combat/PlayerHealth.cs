@@ -43,6 +43,8 @@ public class PlayerHealth : MonoBehaviour
     public bool dropTrashOnKnockOut = true;
     [Tooltip("Respawn this far from the base centre (fraction of its radius), on the side where the player went down")]
     [Range(0f, 1f)] public float respawnRadiusFraction = 0.6f;
+    [Tooltip("Every suit level gives him this much more health")]
+    public float hpPerSuitLevel = 25f;
 
     public Health Health { get; private set; }
     /// Healing right now (inside the base, not full).
@@ -81,6 +83,17 @@ public class PlayerHealth : MonoBehaviour
         if (Instance == this) Instance = null;
     }
 
+    /// Health with a suit of this level.
+    public float MaxAt(int suitLevel) => maxHP + hpPerSuitLevel * Mathf.Max(0, suitLevel - 1);
+
+    /// A better suit: more health, and he is fit again.
+    public void SetSuit(int level)
+    {
+        float max = MaxAt(level);
+        if (Health == null || Mathf.Approximately(Health.maxHP, max)) return;
+        Health.SetMax(max);
+    }
+
     /// The base that heals (the one with the pipe), or the first HomeBase.
     public static HomeBase HomeBaseForHealing()
     {
@@ -95,7 +108,7 @@ public class PlayerHealth : MonoBehaviour
 
     void Update()
     {
-        Health.invulnerable = GodMode || ko;
+        Health.invulnerable = GodMode || ko || UIState.Cinematic;   // (he can't do anything while a camera shot or the rope has him)
 
         if (ko)
         {
@@ -146,13 +159,27 @@ public class PlayerHealth : MonoBehaviour
             if (carrier != null) dropped = carrier.DropAll();
         }
         CombatFX.Hit(transform.position + Vector3.up * 1.2f, Vector3.up, new Color(1f, 0.35f, 0.25f), 1.6f);
-        GameToast.Show(dropped > 0 ? "KNOCKED OUT! TRASH BAG LOST (" + dropped + ")" : "KNOCKED OUT!", new Color(1f, 0.35f, 0.3f));
+        if (dropped > 0) GameToast.Show("TRASH BAG LOST (" + dropped + ")", new Color(1f, 0.35f, 0.3f));   // (the big KNOCKED OUT is on the screen anyway)
         KnockedOutEvent?.Invoke();
+    }
+
+    /// He wakes up at the nearest base he knows.
+    HomeBase WakeUpBase()
+    {
+        HomeBase best = null;
+        float bd = float.MaxValue;
+        foreach (var h in HomeBase.All)
+        {
+            if (h == null || !h.isActiveAndEnabled || !BaseDiscovery.Known(h)) continue;
+            float d = (h.transform.position - transform.position).sqrMagnitude;
+            if (d < bd) { bd = d; best = h; }
+        }
+        return best != null ? best : HomeBaseForHealing();
     }
 
     void Respawn()
     {
-        var home = HomeBaseForHealing();
+        var home = WakeUpBase();
         if (home != null)
         {
             Vector3 c = home.transform.position;

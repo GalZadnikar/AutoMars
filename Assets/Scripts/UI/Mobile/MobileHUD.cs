@@ -114,12 +114,15 @@ public class MobileHUD : MonoBehaviour
 
     float coveredK, rideK;
 
-    /// The tool cards and the weapon slots fade out while the outpost panel covers the bottom of the screen.
+    /// The tool cards and the weapon slots fade out while a popup covers the bottom of the screen.
     void UpdateCovered()
     {
         if (underOutpostPanel == null || underOutpostPanel.Length == 0) return;
         var op = OutpostPanel.Instance;
-        bool covered = op != null && op.Covering;
+        var bp = BaseUpgradePanel.Instance;
+        var sp = ShipPanel.Instance;
+        var rp = RoverPanel.Instance;
+        bool covered = (op != null && op.Covering) || (bp != null && bp.Covering) || (sp != null && sp.Showing) || (rp != null && rp.Showing);
         coveredK = Mathf.MoveTowards(coveredK, covered ? 1f : 0f, Time.unscaledDeltaTime * 8f);
         // riding a monowheel: no tools, the cards and weapon slots go pale
         rideK = Mathf.MoveTowards(rideK, Monowheel.Riding ? 1f : 0f, Time.unscaledDeltaTime * 6f);

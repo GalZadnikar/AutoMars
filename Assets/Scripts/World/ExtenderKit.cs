@@ -88,6 +88,8 @@ public class ExtenderKit : MonoBehaviour
     /// A copy of one of the HUD's floating world buttons (UI Canvas/Prompts), like the cave's.
     WorldButton MakeButton()
     {
+        var kit = WorldButton.MakeKit("AirPostButton", "AIR POST", out label, false);
+        if (kit != null) return kit;
         WorldButton src = null;
         foreach (var wb in FindObjectsByType<WorldButton>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             if (wb.transform.parent != null && wb.transform.parent.name == "Prompts") { src = wb; break; }

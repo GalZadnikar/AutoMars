@@ -1,9 +1,10 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 /// Shows the player where to go:
-///  - a trail of chevrons on the ground from the player towards the target. The chevrons keep flowing towards the
-///    target (like a conveyor), so the way is easy to follow; the trail ends a bit before the target and fades
-///    out when the player is close
+///  - a trail of chevrons on the ground from the player towards the target, round the rocks and walls (WalkMap.Trail).
+///    The chevrons keep flowing towards the target (like a conveyor), so the way is easy to follow; the trail ends a bit
+///    before the target and fades out when the player is close
 ///  - a ring on the ground and a bobbing 'V' marker over the target itself
 ///  - the same point as a yellow diamond on the minimap (Minimap.Goal)
 ///
@@ -28,6 +29,8 @@ public class GuideArrow : MonoBehaviour
     public static float FlowSpeed = 1.8f;
     /// Height of the bobbing 'V' marker over the target (m).
     public static float MarkerHeight = 2.6f;
+    /// Off = the trail is a straight line to the target, through rocks and walls.
+    public static bool FindsWay = true;
 
     const int Pool = 14, RingSegments = 40;
 
@@ -164,6 +167,62 @@ public class GuideArrow : MonoBehaviour
         return lr;
     }
 
+    // ---- the way round things
+
+    readonly List<Vector3> way = new List<Vector3>();
+    readonly List<float> marks = new List<float>();   // metres from the start of the way to every corner
+    int wayVersion = -1, marked = -2;
+    float along;                                      // how far along the way he is
+    Vector3 beside;                                   // from the way to him
+
+    static Vector3 Flat(Vector3 v) { v.y = 0f; return v; }
+
+    /// Finds the player on the way. Returns how many metres are left of it.
+    float Follow()
+    {
+        if (marked != wayVersion || marks.Count != way.Count)
+        {
+            marked = wayVersion;
+            marks.Clear();
+            float sum = 0f;
+            for (int i = 0; i < way.Count; i++) { if (i > 0) sum += Vector3.Distance(way[i - 1], way[i]); marks.Add(sum); }
+        }
+        // the nearest point of its first metres (it was made a moment ago: he can't be far along it)
+        Vector3 me = Flat(player.position), at = way[0];
+        float best = float.MaxValue;
+        along = 0f;
+        for (int i = 1; i < way.Count && marks[i - 1] < 7f; i++)
+        {
+            Vector3 s = way[i] - way[i - 1];
+            float len = s.magnitude;
+            if (len < 0.001f) continue;
+            float k = Mathf.Clamp01(Vector3.Dot(me - way[i - 1], s) / (len * len));
+            Vector3 q = way[i - 1] + s * k;
+            float d = (me - q).sqrMagnitude;
+            if (d < best) { best = d; at = q; along = marks[i - 1] + len * k; }
+        }
+        beside = me - at;
+        return marks[marks.Count - 1] - along;
+    }
+
+    Vector3 On(float s)
+    {
+        s = Mathf.Clamp(s, 0f, marks[marks.Count - 1]);
+        int i = 1;
+        while (i < marks.Count - 1 && marks[i] < s) i++;
+        float len = marks[i] - marks[i - 1];
+        return Vector3.Lerp(way[i - 1], way[i], len > 0.001f ? (s - marks[i - 1]) / len : 0f);
+    }
+
+    /// The point `d` metres in front of the player on the way, with rounded corners. It starts at him, also when he has
+    /// left the way a little.
+    Vector3 Along(float d)
+    {
+        float s = along + d;
+        Vector3 p = On(s) * 0.4f + (On(s - 0.8f) + On(s + 0.8f)) * 0.3f;
+        return p + beside * Mathf.Clamp01(1f - d / 4f);
+    }
+
     void LateUpdate()
     {
         if (player == null)
@@ -194,7 +253,10 @@ public class GuideArrow : MonoBehaviour
         if (showTrail)
         {
             flow = Mathf.Repeat(flow + Time.deltaTime * FlowSpeed, Spacing);
-            float end = Mathf.Min(MaxLength, dist - Mathf.Max(0.6f, radius * 0.7f));   // stops short of the target
+            bool found = FindsWay && dist > radius + 1f && WalkMap.Trail(point, radius, way, ref wayVersion);
+            float length = found ? Follow() : dist;
+            bool gets = !found || (Flat(way[way.Count - 1]) - Flat(point)).sqrMagnitude < 4f;   // (the way may end somewhere before it)
+            float end = Mathf.Min(MaxLength, length - (gets ? Mathf.Max(0.6f, radius * 0.7f) : 0.4f));   // stops short of the target
             Quaternion rot = Quaternion.LookRotation(dir, Vector3.up) * Quaternion.Euler(90f, 0f, 0f);   // lies flat, points along dir
             for (int i = 0; i < Pool; i++)
             {
@@ -205,6 +267,12 @@ public class GuideArrow : MonoBehaviour
                 if (k <= 0.01f) { if (lr.enabled) lr.enabled = false; continue; }
                 if (!lr.enabled) lr.enabled = true;
                 Vector3 p = player.position + dir * d;
+                if (found)
+                {
+                    p = Along(d);
+                    Vector3 ahead = Along(d + 0.45f) - Along(d - 0.45f);
+                    if (ahead.sqrMagnitude > 0.001f) rot = Quaternion.LookRotation(ahead, Vector3.up) * Quaternion.Euler(90f, 0f, 0f);
+                }
                 p.y = GroundUtil.Height(p, player.position.y) + 0.12f;
                 lr.transform.SetPositionAndRotation(p, rot);
                 // a soft wave of light runs along with them

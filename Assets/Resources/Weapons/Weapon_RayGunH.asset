@@ -34,6 +34,20 @@ MonoBehaviour:
   splashRadius: 0
   splashDamage: 0
   knockback: 0.12
+  role: BURNS BOSSES DOWN
+  vsSwarm: 0.8
+  vsArmour: 0.8
+  vsFlying: 1.3
+  vsBoss: 1.5
+  breaksArmour: 0
+  staggers: 0
+  fireWhileMoving: 0
+  moveFireSpeed: 0.75
+  farDamage: 1
+  launch: 1.5
+  pull: 0
+  burnPerSecond: 4
+  burnTime: 2.5
   beamFx: {fileID: 0}
   beamScale: 0.5
   beamTick: 0.2

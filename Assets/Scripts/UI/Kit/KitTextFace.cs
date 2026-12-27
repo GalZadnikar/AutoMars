@@ -67,6 +67,19 @@ public class KitTextFace : MonoBehaviour
         }
     }
 
+    // Letters in the world go through the camera's colour grading, which makes white look grey (the HUD doesn't).
+    // So they get the plain font material a bit brighter.
+    const float WorldBoost = 1.3f;
+    static readonly System.Collections.Generic.Dictionary<TMP_FontAsset, Material> bright = new System.Collections.Generic.Dictionary<TMP_FontAsset, Material>();
+    static Material Bright(TMP_FontAsset font)
+    {
+        if (bright.TryGetValue(font, out var m) && m != null) return m;
+        m = new Material(font.material) { name = font.material.name + " (world)" };
+        if (m.HasProperty(ShaderUtilities.ID_FaceColor)) m.SetColor(ShaderUtilities.ID_FaceColor, Color.white * WorldBoost);
+        bright[font] = m;
+        return m;
+    }
+
     void OnTextChanged(Object obj)
     {
         if (obj == src) Sync();
@@ -77,7 +90,7 @@ public class KitTextFace : MonoBehaviour
         if (src == null || face == null || syncing) return;
         syncing = true;
         if (face.font != src.font) face.font = src.font;
-        var plain = src.font != null ? src.font.material : null;
+        var plain = src.font != null ? (src is TextMeshPro ? Bright(src.font) : src.font.material) : null;
         if (plain != null && face.fontSharedMaterial != plain) face.fontSharedMaterial = plain;
         face.enableAutoSizing = false;
         face.fontSize = src.fontSize;            // the auto-sized size when the text auto-sizes

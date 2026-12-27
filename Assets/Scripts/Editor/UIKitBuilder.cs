@@ -149,6 +149,8 @@ public static class UIKitBuilder
         theme.stone = Find("equip_icon_stone", "NoShadow/256");
         theme.sand = Find("Icon_Sand", "Assets/UI/Mobile");
         theme.brick = Find("Icon_Brick", "Assets/UI/Mobile");
+        theme.metal = Find("Icon_Metal", "Assets/UI/Mobile");
+        theme.scrap = Find("Item_Icon_Parts", "Assets/Layer Lab/GUI Pro-SurvivalClean/ResourcesData/Sprites/Components/Icon_ItemIcons(x2)/NoShadow_256");
         theme.heart = Find("Item_Icon_Heart", "NoShadow_128");
         theme.air = Find("Item_Icon_Water", "NoShadow_128");
         theme.bullet = Find("Icon_PictoIcon_Bullet_White");
@@ -324,16 +326,7 @@ public static class UIKitBuilder
         return row;
     }
 
-    static Sprite MaterialIcon(ResourceKind kind)
-    {
-        string n = kind.ToString().ToLowerInvariant();
-        if (n.Contains("sand")) return th.sand;
-        if (n.Contains("stone")) return th.stone;
-        if (n.Contains("brick")) return th.brick;
-        if (n.Contains("coin")) return th.coin;
-        if (n.Contains("gem")) return th.gem;
-        return th.sand;
-    }
+    static Sprite MaterialIcon(ResourceKind kind) => th.Of(kind);
 
     static void Minimap(Transform safe)
     {
@@ -989,6 +982,186 @@ public static class UIKitBuilder
         op.lines = new TMP_Text[0];
         p.gameObject.SetActive(false);
         EditorUtility.SetDirty(op);
+    }
+
+    // ================================================================== base popup
+
+    [MenuItem("Tools/AutoMars/UI Kit/Base Popup in the Kit Look", priority = 40)]
+    public static void BuildBasePopupMenu()
+    {
+        var bp = Object.FindFirstObjectByType<BaseUpgradePanel>(FindObjectsInactive.Include);
+        if (bp == null) { Debug.LogError("[UI Kit] no BaseUpgradePanel in this scene"); return; }
+        BuildBasePopup(bp);
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(bp.gameObject.scene);
+    }
+
+    /// The popup at the base (longer pipe for bricks) in the look and at the place of the shop popups.
+    public static void BuildBasePopup(BaseUpgradePanel bp)
+    {
+        if (th == null) th = AssetDatabase.LoadAssetAtPath<UIKitTheme>(ThemePath);
+        if (th == null) return;
+        var root = (RectTransform)bp.transform;
+        UIKit.Stretch(root);
+        for (int i = root.childCount - 1; i >= 0; i--) Object.DestroyImmediate(root.GetChild(i).gameObject);
+        var shops = root.parent != null ? root.parent.Find("OutpostPanel") : null;
+        if (shops != null) root.SetSiblingIndex(shops.GetSiblingIndex() + 1);
+
+        var p = UIKit.Rect("Panel", root);
+        UIKit.Place(p, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, (SafeBottom - 772f) * K), new Vector2(370f, 186f) * K);
+        Glass(p);
+        bp.panel = p;
+
+        var hi = UIKit.Icon("Icon", p, th.building, 2f, UIKit.Ink);
+        P(hi.rectTransform, 14f, 13f, 18f, 18f);
+        bp.titleText = UIKit.Txt("Title", p, "BASE", 19f, Color.white, TextAlignmentOptions.MidlineLeft, UIKit.Style.Outline);
+        P(bp.titleText.rectTransform, 40f, 11f, 230f, 22f);
+        bp.stateTag = UIKit.Img("Tag", p, th.tagSky, Color.white);
+        SliceTo(bp.stateTag, 8f * K);
+        UIKit.Place(bp.stateTag.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-14f, -12f) * K, new Vector2(60f, 20f) * K);
+        bp.stateTagText = UIKit.Txt("Text", bp.stateTag.transform, "LVL 1", 12f, UIKit.Hex("06233f"), TextAlignmentOptions.Center, UIKit.Style.Plain);
+        bp.stateTagText.characterSpacing = 5f;
+        UIKit.Stretch(bp.stateTagText.rectTransform, 8f * K, 0f, 20f * K, 0f);
+
+        var offer = UIKit.Rect("Offer", p);
+        P(offer, 14f, 42f, 342f, 68f);
+        var card = UIKit.Rect("Card", offer);
+        P(card, 0f, 6f, 56f, 62f);
+        SolidCard(card, out _, out _);
+        bp.icon = UIKit.Icon("Icon", card, bp.baseIcon);
+        UIKit.Place(bp.icon.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(-1f, 8f) * K, Vector2.one * 60f * K);
+        bp.subjectText = UIKit.Txt("Subject", offer, "LONGER PIPE", 18f, Color.white, TextAlignmentOptions.MidlineLeft, UIKit.Style.Outline);
+        P(bp.subjectText.rectTransform, 68f, 14f, 170f, 22f);
+        var levels = UIKit.Rect("Levels", offer);
+        P(levels, 68f, 38f, 130f, 20f);
+        var lh = levels.gameObject.AddComponent<HorizontalLayoutGroup>();
+        lh.childAlignment = TextAnchor.MiddleLeft;
+        lh.spacing = 6f * K;
+        lh.childControlWidth = true;
+        lh.childControlHeight = false;
+        lh.childForceExpandWidth = lh.childForceExpandHeight = false;
+        bp.fromLevelText = UIKit.Txt("From", levels, "LVL 1", 16f, Color.white, TextAlignmentOptions.MidlineLeft, UIKit.Style.Outline);
+        bp.fromLevelText.rectTransform.sizeDelta = new Vector2(10f, 20f * K);
+        var la = UIKit.Icon("Arrow", levels, th.statArrow);
+        la.rectTransform.sizeDelta = new Vector2(18f, 12f) * K;
+        la.gameObject.AddComponent<LayoutElement>().preferredWidth = 18f * K;
+        bp.levelArrow = la.gameObject;
+        bp.toLevelText = UIKit.Txt("To", levels, "LVL 2", 16f, UIKit.Good, TextAlignmentOptions.MidlineLeft, UIKit.Style.Outline);
+        bp.toLevelText.rectTransform.sizeDelta = new Vector2(10f, 20f * K);
+
+        const int n = 2;
+        bp.statRows = new GameObject[n];
+        bp.statLabels = new TMP_Text[n];
+        bp.statNow = new TMP_Text[n];
+        bp.statNext = new TMP_Text[n];
+        bp.statArrows = new GameObject[n];
+        for (int i = 0; i < n; i++)
+        {
+            var row = UIKit.Rect("Stat " + (i + 1), offer);
+            P(row, 162f, 16f + i * 22f, 180f, 18f);
+            var h = row.gameObject.AddComponent<HorizontalLayoutGroup>();
+            h.childAlignment = TextAnchor.MiddleRight;
+            h.spacing = 6f * K;
+            h.childControlWidth = true;
+            h.childControlHeight = false;
+            h.childForceExpandWidth = h.childForceExpandHeight = false;
+            bp.statLabels[i] = UIKit.Txt("Label", row, "PIPE", 12.5f, UIKit.Muted, TextAlignmentOptions.MidlineRight, UIKit.Style.Body);
+            bp.statNow[i] = UIKit.Txt("Now", row, "12 m", 14f, Color.white, TextAlignmentOptions.MidlineRight, UIKit.Style.Outline);
+            var ar = UIKit.Icon("Arrow", row, th.statArrow);
+            ar.rectTransform.sizeDelta = new Vector2(14f, 9f) * K;
+            ar.gameObject.AddComponent<LayoutElement>().preferredWidth = 14f * K;
+            bp.statArrows[i] = ar.gameObject;
+            bp.statNext[i] = UIKit.Txt("Next", row, "16 m", 14f, UIKit.Good, TextAlignmentOptions.MidlineLeft, UIKit.Style.Outline);
+            foreach (var t in new[] { bp.statLabels[i], bp.statNow[i], bp.statNext[i] }) t.rectTransform.sizeDelta = new Vector2(10f, 18f * K);
+            bp.statRows[i] = row.gameObject;
+        }
+
+        var act = UIKit.Rect("Action", p);
+        act.anchorMin = new Vector2(0f, 0f);
+        act.anchorMax = new Vector2(1f, 0f);
+        act.pivot = new Vector2(0.5f, 0f);
+        act.offsetMin = new Vector2(14f * K, 14f * K);
+        act.offsetMax = new Vector2(-14f * K, (14f + 52f) * K);
+        bp.costChip = Chip(act, "Brick Cost", th.brick != null ? th.brick : bp.brickIcon, 40f, 32f, 18f, out bp.costText);
+        bp.costIcon = null;
+        var cr = (RectTransform)bp.costChip.transform;
+        cr.anchorMin = cr.anchorMax = new Vector2(0f, 0.5f);
+        cr.pivot = new Vector2(0f, 0.5f);
+        cr.anchoredPosition = Vector2.zero;
+        bp.button = UIKit.Btn("Button", act, th.btnGreen, "UPGRADE", 22f, out var label);
+        SliceButton(bp.button.GetComponent<Image>());
+        UIKit.Stretch((RectTransform)bp.button.transform);
+        bp.buttonImage = bp.button.GetComponent<Image>();
+        bp.buttonLabel = label;
+        bp.canSprite = th.btnGreen;
+        bp.cantSprite = th.btnGray;
+        bp.header = null; bp.headlineText = null; bp.levelText = null; bp.lines = new TMP_Text[0];
+        p.gameObject.SetActive(false);
+        EditorUtility.SetDirty(bp);
+    }
+
+    // ================================================================== ship popup
+
+    [MenuItem("Tools/AutoMars/UI Kit/Ship Popup in the Kit Look", priority = 41)]
+    public static void BuildShipPopupMenu()
+    {
+        var sp = Object.FindFirstObjectByType<ShipPanel>(FindObjectsInactive.Include);
+        if (sp == null) { Debug.LogError("[UI Kit] no ShipPanel in this scene"); return; }
+        BuildShipPopup(sp);
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(sp.gameObject.scene);
+    }
+
+    /// The popup at the wreck, the first one of the game, in the look and at the place of the shop popups.
+    public static void BuildShipPopup(ShipPanel sp)
+    {
+        if (th == null) th = AssetDatabase.LoadAssetAtPath<UIKitTheme>(ThemePath);
+        if (th == null) return;
+        var root = (RectTransform)sp.transform;
+        UIKit.Stretch(root);
+        for (int i = root.childCount - 1; i >= 0; i--) Object.DestroyImmediate(root.GetChild(i).gameObject);
+
+        var p = UIKit.Rect("Panel", root);
+        UIKit.Place(p, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, (SafeBottom - 772f) * K), new Vector2(370f, 186f) * K);
+        Glass(p);
+        sp.panel = p;
+
+        var hi = UIKit.Icon("Mark", p, th.rocket, 2f, UIKit.Ink);
+        P(hi.rectTransform, 14f, 13f, 18f, 18f);
+        sp.titleText = UIKit.Txt("Title", p, "YOUR SHIP", 19f, Color.white, TextAlignmentOptions.MidlineLeft, UIKit.Style.Outline);
+        P(sp.titleText.rectTransform, 40f, 11f, 230f, 22f);
+
+        var card = UIKit.Rect("Card", p);
+        P(card, 14f, 44f, 64f, 64f);
+        SolidCard(card, out _, out _);
+        var wreck = Find("Icon_ShipWreck", "Assets/UI/Mobile");
+        sp.icon = UIKit.Icon("Icon", card, wreck);
+        UIKit.Place(sp.icon.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(-2f, 6f) * K, Vector2.one * 69f * K);
+        sp.crystalIcon = wreck;
+
+        sp.headlineText = UIKit.Txt("Headline", p, "It will never fly again.", 19f, Color.white, TextAlignmentOptions.MidlineLeft, UIKit.Style.Outline);
+        P(sp.headlineText.rectTransform, 92f, 50f, 268f, 24f);
+        sp.headlineText.enableAutoSizing = true;
+        sp.headlineText.fontSizeMax = 19f * K;
+        sp.headlineText.fontSizeMin = 13f * K;
+        sp.lines = new TMP_Text[1];
+        sp.lines[0] = UIKit.Txt("Line 1", p, "Find another way out of here.", 14.5f, UIKit.Soft, TextAlignmentOptions.TopLeft, UIKit.Style.Body);
+        P(sp.lines[0].rectTransform, 92f, 78f, 264f, 34f);
+
+        var act = UIKit.Rect("Action", p);
+        act.anchorMin = new Vector2(0f, 0f);
+        act.anchorMax = new Vector2(1f, 0f);
+        act.pivot = new Vector2(0.5f, 0f);
+        act.offsetMin = new Vector2(92f * K, 14f * K);
+        act.offsetMax = new Vector2(-92f * K, (14f + 48f) * K);
+        sp.button = UIKit.Btn("Button", act, th.btnGreen, "OK", 22f, out var label);
+        SliceButton(sp.button.GetComponent<Image>());
+        UIKit.Stretch((RectTransform)sp.button.transform);
+        sp.buttonImage = sp.button.GetComponent<Image>();
+        sp.buttonLabel = label;
+        sp.canSprite = th.btnGreen;
+        sp.cantSprite = th.btnGray;
+        sp.header = null; sp.levelText = null; sp.crystalChip = null; sp.crystalText = null; sp.crystalChipIcon = null;
+        p.gameObject.SetActive(false);
+        EditorUtility.SetDirty(sp);
     }
 
     // ================================================================== hand, joystick

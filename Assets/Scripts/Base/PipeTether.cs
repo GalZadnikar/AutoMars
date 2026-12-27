@@ -801,8 +801,22 @@ public Vector3 ConstrainVelocity(Vector3 pos, Vector3 velocity, float dt)
         float x = bestOver / len;
         float outSpeed = Vector3.Dot(h, n);
         if (outSpeed > 0.05f) h -= n * outSpeed * (1f - Mathf.Lerp(1f, stretchMinSpeed, x));    // harder and harder to walk out
-        else h -= n * Mathf.Min(bestOver / dt, bestOver * stretchPull + 1f);                     // not pushing: pulled back to the edge
+        else if (!AtWork()) h -= n * Mathf.Min(bestOver / dt, bestOver * stretchPull + 1f);      // not pushing: pulled back to the edge
         return new Vector3(h.x, velocity.y, h.z);
+    }
+
+    PlayerShovel shovel;
+    SuctionGun sandGun;
+
+    /// He stands there and works (pickaxe, shovel, sand gun): the stretched pipe holds him, but it doesn't drag him away
+    /// from a crystal that lies a step past the edge.
+    bool AtWork()
+    {
+        if (PlayerMelee.Engaged) return true;
+        if (shovel == null) shovel = player.GetComponent<PlayerShovel>();
+        if (shovel != null && shovel.isActiveAndEnabled && shovel.Digging) return true;
+        if (sandGun == null) sandGun = player.GetComponentInChildren<SuctionGun>(true);
+        return sandGun != null && sandGun.isActiveAndEnabled && sandGun.Sucking;
     }
 
     // ------------------------------------------------------------------ pipe shape

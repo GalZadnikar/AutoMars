@@ -31,6 +31,8 @@ public class CinematicOverlay : MonoBehaviour
     public static bool Exists => instance != null;
 
     const float BarHeight = 190f;   // reference 1080 x 1920
+    const float InGameCaption = 780f;       // the story line's height while the HUD is there: over the tool cards and popups
+    const float InGameCaptionWide = 400f;   // on a wide screen the tool cards are far to the side: lower, unless a popup is open
 
     Canvas canvas;
     RectTransform topBar, bottomBar;
@@ -58,11 +60,21 @@ public class CinematicOverlay : MonoBehaviour
     public static void SetFont(TMP_FontAsset font, Material captionMaterial = null)
     {
         var o = Get();
-        if (font == null) return;
+        if (font == null || o.Dress()) return;   // (with the UI kit in the project all texts have the kit's letters)
         o.caption.font = font;
         o.caption.fontSharedMaterial = captionMaterial != null ? captionMaterial : font.material;
         o.skipLabel.font = font;
         o.skipLabel.fontSharedMaterial = font.material;
+    }
+
+    /// The letters of the UI kit for the caption and SKIP. False = there is no kit.
+    bool Dress()
+    {
+        var kit = UIKitTheme.Get();
+        if (kit == null || kit.lilita == null) return false;
+        UIKit.Outlined(caption, true);
+        UIKit.Outlined(skipLabel);
+        return true;
     }
 
     /// Fades the full-screen colour to `alpha` over `seconds` (unscaled time).
@@ -99,6 +111,7 @@ public class CinematicOverlay : MonoBehaviour
         o.captionAge = 0f;
         o.captionLife = seconds;
         o.caption.text = "";
+        o.PlaceCaption();
     }
 
     public static void ClearCaption()
@@ -200,6 +213,7 @@ public class CinematicOverlay : MonoBehaviour
         skipLabel.color = new Color(1f, 1f, 1f, 0.9f);
         skipLabel.raycastTarget = false;
         skipLabel.text = "SKIP";
+        Dress();
         skipGo.SetActive(false);
 
         ApplyBars(0f);
@@ -282,6 +296,7 @@ public class CinematicOverlay : MonoBehaviour
         if (captionLife > 0f)
         {
             captionAge += dt;
+            PlaceCaption();   // (a popup may open or close meanwhile)
             int n = Mathf.Min(captionFull.Length, Mathf.FloorToInt(captionAge * captionTypeSpeed));
             caption.text = captionFull.Substring(0, n);
             var cc = caption.color;
@@ -291,7 +306,7 @@ public class CinematicOverlay : MonoBehaviour
         }
 
         if (skipButton.gameObject.activeSelf)
-            skipGroup.alpha = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 3f);
+            skipGroup.alpha = (0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 3f)) * Mathf.Clamp01(1f - 1.2f * fade.color.a);   // gone while the screen is white
     }
 
     void ApplyBars(float k)
@@ -299,8 +314,21 @@ public class CinematicOverlay : MonoBehaviour
         bars = k;
         topBar.anchoredPosition = new Vector2(0f, -BarHeight * k);
         bottomBar.anchoredPosition = new Vector2(0f, BarHeight * k);
-        if (caption != null)
-            // above the bottom bar while it is in; above the HUD's tool bar once it has slid away
-            ((RectTransform)caption.transform).anchoredPosition = new Vector2(0f, BarHeight * k + 70f + (1f - k) * 300f);
+        PlaceCaption();
+    }
+
+    /// A popup lies over the lower part of the screen.
+    static bool PopupOpen => (OutpostPanel.Instance != null && OutpostPanel.Instance.Covering)
+        || (BaseUpgradePanel.Instance != null && BaseUpgradePanel.Instance.Covering)
+        || (RoverPanel.Instance != null && RoverPanel.Instance.Showing);
+
+    /// Above the bottom bar while it is in, above the HUD's tool bar once it has slid away. In the game (there is a
+    /// player) always above the tool cards on the left and above the popups, so the line never lies on top of them.
+    void PlaceCaption()
+    {
+        if (caption == null) return;
+        float y = BarHeight * bars + 70f + (1f - bars) * 300f;
+        if (PlayerHealth.Instance != null) y = Mathf.Max(y, ScreenLayout.IsLandscape && !PopupOpen ? InGameCaptionWide : InGameCaption);
+        ((RectTransform)caption.transform).anchoredPosition = new Vector2(0f, y);
     }
 }

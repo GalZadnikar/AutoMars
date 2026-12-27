@@ -80,8 +80,7 @@ public class ToolPickup : MonoBehaviour
             label.fontStyle = FontStyles.Bold;
             label.alignment = TextAlignmentOptions.Center;
             label.textWrappingMode = TextWrappingModes.NoWrap;
-            label.outlineWidth = 0.25f;
-            label.outlineColor = new Color32(30, 22, 30, 255);
+            UIKit.Outlined(label);
             label.rectTransform.sizeDelta = new Vector2(6f, 1.5f);
             label.sortingOrder = 15;
             label.text = displayName;

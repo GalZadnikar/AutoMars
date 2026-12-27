@@ -13,7 +13,10 @@ public class Health : MonoBehaviour
     static readonly List<Health> enemyTeam = new List<Health>();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { playerTeam.Clear(); enemyTeam.Clear(); }
+    static void ResetStatics() { playerTeam.Clear(); enemyTeam.Clear(); Fell = null; }
+
+    /// Any unit has just died (of either team; scrap and rocks count too, see `targetable`).
+    public static event Action<Health> Fell;
 
     /// Every living-or-down unit of a team (check Targetable before shooting).
     public static List<Health> All(Team team) => team == Team.Player ? playerTeam : enemyTeam;
@@ -110,6 +113,7 @@ public class Health : MonoBehaviour
         {
             Current = 0f;
             OnDied?.Invoke();
+            Fell?.Invoke(this);
         }
         return done;
     }

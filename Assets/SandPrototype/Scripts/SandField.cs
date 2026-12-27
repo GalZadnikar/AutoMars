@@ -85,6 +85,10 @@ public class SandField : MonoBehaviour
     public TMP_Text label;
     [Tooltip("Height of the % label above the top of the sand (m)")]
     public float labelHeight = 1.8f;
+    [Tooltip("On = the % is only there while he digs here (and a moment after), and near sand that is too hard for him. Off = always")]
+    public bool labelOnlyWhileDug = true;
+    [Tooltip("No % on dunes bigger than this (square metres): nobody clears them completely. 0 = always")]
+    public float labelMaxArea = 110f;
 
     [Header("Colour Shift (on top of the Sand material)")]
     [Range(-180f, 180f)] public float hueShift = 0f;
@@ -276,9 +280,36 @@ void MarkHiddenSand()
         float gMax = float.MinValue;
         foreach (var gy in groundY) gMax = Mathf.Max(gMax, gy);
         Vector2 at = painted ? paintCentre : Vector2.zero;
-        label.transform.localPosition = new Vector3(at.x, gMax + sandHeight + bumpHeight + labelHeight, at.y);
+        labelHome = new Vector3(at.x, gMax + sandHeight + bumpHeight + labelHeight, at.y);
+        labelLift = 0f;
+        label.transform.localPosition = labelHome;
         if (labelBaseScale == Vector3.zero) labelBaseScale = label.transform.localScale;
     }
+
+    Vector3 labelHome;
+    float labelLift;
+
+    /// He digs right under the label: it moves up a little, so that it doesn't lie on the bag bar over his head.
+    void KeepOffHisBar()
+    {
+        var cam = Camera.main;
+        if (cam == null) return;
+        Vector3 home = transform.TransformPoint(labelHome);
+        float want = 0f;
+        if (SandHUD.BarShown)
+        {
+            const float room = 0.064f;   // between the two, as a share of the screen's height
+            Vector3 a = cam.WorldToScreenPoint(home);
+            float side = Mathf.Abs(a.x - SandHUD.BarAt.x) / Screen.height, up = (a.y - SandHUD.BarAt.y) / Screen.height;
+            float perMetre = (cam.WorldToScreenPoint(home + Vector3.forward).y - a.y) / Screen.height;
+            if (side < 0.11f && up > -0.05f && up < room && perMetre > 0.001f) want = Mathf.Min((room - up) / perMetre, 4.5f);
+        }
+        labelLift = Mathf.MoveTowards(labelLift, want, Time.deltaTime * 9f);
+        label.transform.position = home + Vector3.forward * labelLift;
+    }
+
+    bool labelDressed;
+    float labelSeen = -99f, labelTotal = -1f, labelAlpha = 1f, nearCheck;
 
     void UpdateLabel(bool instant)
     {
@@ -293,7 +324,27 @@ void MarkHiddenSand()
             label.text = locked ? pct + "%\n<size=55%><color=#FF4A2E>LVL " + hardness + " NEEDED</color></size>" : pct + "%";
         }
         bool show = !(cleared && Application.isPlaying && Time.time > clearedTime + 1.5f);
+        if (Application.isPlaying)
+        {
+            if (!labelDressed) { labelDressed = true; UIKit.Outlined(label); labelAlpha = labelOnlyWhileDug ? 0f : 1f; }
+            if (labelOnlyWhileDug)
+            {
+                if (labelTotal >= 0f && total < labelTotal - 0.001f) labelSeen = Time.time;
+                labelTotal = total;
+                if (locked && Time.time > nearCheck)
+                {
+                    nearCheck = Time.time + 0.25f;
+                    var ph = PlayerHealth.Instance;
+                    if (ph != null && DistanceTo(ph.transform.position) < 3.5f) labelSeen = Time.time;
+                }
+                bool wild = labelMaxArea > 0f && size.x * size.y > labelMaxArea && !locked;
+                labelAlpha = Mathf.MoveTowards(labelAlpha, !wild && (Time.time < labelSeen + 1.6f || cleared) ? 1f : 0f, Time.deltaTime * 4f);
+                show &= labelAlpha > 0.01f;
+                if (show && !Mathf.Approximately(label.alpha, labelAlpha)) label.alpha = labelAlpha;
+            }
+        }
         if (label.gameObject.activeSelf != show) label.gameObject.SetActive(show);
+        if (show && Application.isPlaying) KeepOffHisBar();
         if (labelBaseScale == Vector3.zero) labelBaseScale = label.transform.localScale;
         if (labelPunch > 0f && Application.isPlaying)
         {

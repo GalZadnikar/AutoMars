@@ -27,6 +27,11 @@ public class JoystickPlayerController : MonoBehaviour
     [System.NonSerialized] public float speedMultiplier = 1f;
     /// A second multiplier for the tool in the hands (the shovel walks slowly while digging). 1 = normal.
     [System.NonSerialized] public float toolSpeedMultiplier = 1f;
+    /// Shooting on the move (PlayerWeapon): slower steps, and he faces the enemy instead of the way he walks. Zero = off.
+    [System.NonSerialized] public float weaponSpeedMultiplier = 1f;
+    /// A burst of speed (running out of the cave with the core). 1 = normal.
+    [System.NonSerialized] public float rushMultiplier = 1f;
+    [System.NonSerialized] public Vector3 faceDirection;
     /// Set from code to steer the player without a joystick (automated tests). Zero = off.
     [System.NonSerialized] public Vector2 scriptedInput;
     /// Keeps the run animation off while another animation plays during movement (digging into sand with the shovel).
@@ -117,14 +122,14 @@ public class JoystickPlayerController : MonoBehaviour
 
         if (moving)
         {
-            Quaternion target = Quaternion.LookRotation(move.normalized, Vector3.up);
+            Quaternion target = Quaternion.LookRotation(faceDirection.sqrMagnitude > 0.01f ? faceDirection : move.normalized, Vector3.up);
             transform.rotation = Quaternion.RotateTowards(transform.rotation, target, turnSpeed * Time.deltaTime);
         }
 
         if (controller.isGrounded && verticalVelocity < 0) verticalVelocity = -2f;
         verticalVelocity -= gravity * Time.deltaTime;
 
-        Vector3 velocity = move * moveSpeed * speedMultiplier * toolSpeedMultiplier;
+        Vector3 velocity = move * moveSpeed * speedMultiplier * toolSpeedMultiplier * weaponSpeedMultiplier * rushMultiplier;
         if (pushVelocity.sqrMagnitude > 0.0001f)
         {
             velocity += pushVelocity;
@@ -132,7 +137,7 @@ public class JoystickPlayerController : MonoBehaviour
         }
         velocity.y = verticalVelocity;
         if (PipeTether.Instance != null) velocity = PipeTether.Instance.ConstrainVelocity(transform.position, velocity, Time.deltaTime);   // pipe to the base: can't walk past its end
-        controller.Move(velocity * Time.deltaTime);
+        if (controller.enabled) controller.Move(velocity * Time.deltaTime);
 
         if (anim != null) anim.SetInteger(AnimationPar, moving && !suppressRunAnim ? 1 : 0);
 

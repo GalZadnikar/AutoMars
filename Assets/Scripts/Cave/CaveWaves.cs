@@ -15,6 +15,10 @@ using UnityEngine.SceneManagement;
 public class CaveWaves : MonoBehaviour
 {
     public static CaveWaves Instance { get; private set; }
+    static int failedRuns;
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { Instance = null; failedRuns = 0; }
+
     public enum Phase { Calm, Warning, Wave, Escape }
 
     [Header("Timing (s)")]
@@ -44,6 +48,10 @@ public class CaveWaves : MonoBehaviour
     [Tooltip("No new spawns while this many escape enemies are alive")]
     public int escapeMaxAlive = 14;
     [Range(0f, 1f)] public float escapeDroneShare = 0.25f;
+    [Tooltip("Every time he is knocked out on the way out, the next run has this many times the monsters")]
+    [Range(0.3f, 1f)] public float easierAfterFail = 0.75f;
+    [Tooltip("The core makes him this much faster while he runs for the exit (1 = no)")]
+    public float rush = 1.18f;
     [Tooltip("The exit the trail points to. Empty = the CavePortal (Exit) in this scene")]
     public Transform exit;
 
@@ -62,6 +70,18 @@ public class CaveWaves : MonoBehaviour
     [Tooltip("Detect range of wave drones")]
     public float droneHuntRange = 32f;
 
+    [Header("Monster mix (empty = only spiders)")]
+    [Tooltip("The first one is the usual one; from every wave on one more kind of this list joins in")]
+    public GameObject[] monsters;
+
+    /// A kind that may come in this wave: mostly the first ones of the list.
+    GameObject PickMonster()
+    {
+        if (monsters == null || monsters.Length == 0) return null;
+        int n = Current == Phase.Escape ? monsters.Length : Mathf.Clamp(WaveNumber + 1, 1, monsters.Length);
+        return monsters[Mathf.Min(n - 1, Mathf.FloorToInt(Mathf.Pow(Random.value, 1.5f) * n))];
+    }
+
     [Header("HUD")]
     public bool showHud = true;
     public float hudY = -240f;
@@ -75,12 +95,21 @@ public class CaveWaves : MonoBehaviour
     readonly List<Health> alive = new List<Health>();
     readonly List<Kind> queue = new List<Kind>();
     float t, spawnT, dustT, escapeT, rumbleT;
+    bool failed;
     TMP_Text goalText, phaseText;
 
     void OnEnable() { Instance = this; }
 
+    void Rush(float k)
+    {
+        var p = PlayerHealth.Instance;
+        var pc = p != null ? p.GetComponent<JoystickPlayerController>() : null;
+        if (pc != null) pc.rushMultiplier = k;
+    }
+
     void OnDisable()
     {
+        Rush(1f);
         if (Instance == this) Instance = null;
         if (goalText != null) Destroy(goalText.gameObject);
         if (phaseText != null) Destroy(phaseText.gameObject);
@@ -143,14 +172,16 @@ public class CaveWaves : MonoBehaviour
                 break;
 
             case Phase.Escape:
+                if (PlayerHealth.KnockedOut) { if (!failed) { failed = true; failedRuns++; } break; }
                 escapeT += dt;
                 spawnT -= dt;
-                if (spawnT <= 0f && alive.Count < escapeMaxAlive)
+                float ease = Mathf.Pow(easierAfterFail, failedRuns);
+                if (spawnT <= 0f && alive.Count < Mathf.Max(3, Mathf.RoundToInt(escapeMaxAlive * ease)))
                 {
                     queue.Clear();
                     queue.Add(Random.value < escapeDroneShare ? Kind.Drone : Kind.Spider);
                     SpawnNext(true);
-                    spawnT = Mathf.Lerp(escapeIntervalStart, escapeIntervalEnd, escapeT / Mathf.Max(1f, escapeRampTime));
+                    spawnT = Mathf.Lerp(escapeIntervalStart, escapeIntervalEnd, escapeT / Mathf.Max(1f, escapeRampTime)) / ease;
                 }
                 rumbleT -= dt;
                 if (rumbleT <= 0f)
@@ -207,6 +238,7 @@ public class CaveWaves : MonoBehaviour
         spawnT = escapeFirstDelay;
         rumbleT = 0.6f;
         queue.Clear();
+        Rush(rush);
         if (exit != null) GuideArrow.Override(exit, 1.6f);
         CinematicOverlay.Caption("THE CAVE WOKE UP!  GET OUT, FAST!", new Color(1f, 0.4f, 0.3f), 3.5f);
         CameraShake.Kick(0.6f, null, 0.7f);
@@ -224,7 +256,8 @@ public class CaveWaves : MonoBehaviour
         GameObject go = null;
         if (kind == Kind.Spider)
         {
-            var s = EnemySpider.Spawn(pos);
+            var pick = PickMonster();
+            var s = pick != null ? EnemySpider.Spawn(pick, pos) : EnemySpider.Spawn(pos);
             if (s != null)
             {
                 go = s.gameObject;
@@ -232,6 +265,7 @@ public class CaveWaves : MonoBehaviour
                 s.detectRange = huntRange;
                 s.loseRange = huntRange * 1.5f;
                 s.leashRadius = huntRange * 2f;
+                s.Hunt();
             }
         }
         else
@@ -287,14 +321,17 @@ public class CaveWaves : MonoBehaviour
 
     void UpdateHud()
     {
-        if (!showHud || !CaveTrip.InCave)
+        // (the rope ride and the camera shots have the screen to themselves)
+        if (!showHud || !CaveTrip.InCave || CaveTrip.Busy || UIState.Cinematic)
         {
             if (goalText != null) goalText.gameObject.SetActive(false);
             if (phaseText != null) phaseText.gameObject.SetActive(false);
+            if (cardTitle != null) { cardTitle = null; GoalBanner.Hide(); }
             return;
         }
         if (goalText == null && !MakeHud()) return;
-        goalText.gameObject.SetActive(true);
+        Card();
+        goalText.gameObject.SetActive(!card);
         phaseText.gameObject.SetActive(true);
         float blink = Mathf.Abs(Mathf.Sin(Time.time * 8f));
 
@@ -308,7 +345,7 @@ public class CaveWaves : MonoBehaviour
             return;
         }
 
-        goalText.text = "FIND THE DIAMOND";
+        goalText.text = CaveJobs.Instance != null ? CaveJobs.Instance.Goal : "FIND THE DIAMOND";
         goalText.color = new Color(1f, 0.75f, 0.98f, 0.95f);
         switch (Current)
         {
@@ -328,12 +365,34 @@ public class CaveWaves : MonoBehaviour
         }
     }
 
+    float ToExit() => exit != null && PlayerHealth.Instance != null ? Flat(PlayerHealth.Instance.transform.position - exit.position) : 0f;
+
+    // the goal card of the HUD, the same one as on the surface
+    bool card;
+    string cardTitle;
+    void Card()
+    {
+        card = GoalBanner.Instance != null && UIKitTheme.Get() != null;
+        if (!card) return;
+        var jobs = CaveJobs.Instance;
+        bool escape = Current == Phase.Escape, count = !escape && jobs != null && jobs.Counting;
+        string title = escape ? "GET OUT OF THE CAVE" : jobs != null ? jobs.Goal : "FIND THE DIAMOND";
+        if (title == cardTitle && GoalBanner.Visible) return;
+        cardTitle = title;
+        var j = Journey.Instance;
+        var icon = j != null && j.Current != null ? j.Current.icon : null;
+        float far = Mathf.Max(1f, ToExit());
+        if (escape) GoalBanner.Show(title, icon, () => 1f - Mathf.Clamp01(ToExit() / far), () => Mathf.RoundToInt(ToExit()) + " m");
+        else if (count) GoalBanner.Show(title, icon, () => jobs != null && jobs.Total > 0 ? jobs.Broken / (float)jobs.Total : 0f, () => jobs != null ? jobs.Broken + " / " + jobs.Total : "");
+        else GoalBanner.Show(title, icon);
+    }
+
     bool MakeHud()
     {
         var canvas = GameObject.Find("UI Canvas");
         if (canvas == null) return false;
         goalText = HudLine(canvas.transform, "Cave Goal HUD", hudY, 44);
-        phaseText = HudLine(canvas.transform, "Cave Phase HUD", hudY - 54f, 36);
+        phaseText = HudLine(canvas.transform, "Cave Phase HUD", hudY - 34f, 40);
         return true;
     }
 
@@ -352,8 +411,7 @@ public class CaveWaves : MonoBehaviour
         tmp.fontStyle = FontStyles.Bold;
         tmp.alignment = TextAlignmentOptions.Center;
         tmp.raycastTarget = false;
-        tmp.outlineWidth = 0.25f;
-        tmp.outlineColor = new Color32(10, 8, 8, 255);
+        UIKit.Outlined(tmp);
         return tmp;
     }
 

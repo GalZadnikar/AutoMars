@@ -4,6 +4,7 @@ using UnityEngine;
 /// A weapon lying on the ground. Walk into it and you get it; the weapon you had drops in its place
 /// (this same object turns into a pickup of the old weapon, so nothing is ever lost).
 /// The dropped weapon can't be taken again until you have stepped away from it, so the two don't swap back and forth.
+/// With both hands full you have to stand in the circle for a moment (Swap Time): running past changes nothing.
 /// Place one by dragging a prefab from Assets/Prefabs/Weapons into the scene, or put this component on an empty
 /// object and set `weapon`: the model, ring, name tag and glow are made from the WeaponDef.
 public class WeaponPickup : MonoBehaviour
@@ -11,6 +12,8 @@ public class WeaponPickup : MonoBehaviour
     public WeaponDef weapon;
     [Tooltip("Walk this close to take it (m)")]
     public float pickupRadius = 1.3f;
+    [Tooltip("Both hands full: seconds he has to stand in the circle before the weapons change places (the circle closes round the weapon). 0 = at once")]
+    public float swapTime = 0.7f;
     [Tooltip("The spinning model. Built from the weapon if empty")]
     public Transform visual;
     [SerializeField, HideInInspector] WeaponDef visualOf;
@@ -24,8 +27,14 @@ public class WeaponPickup : MonoBehaviour
     [Tooltip("Only shown while inside somebody's sight right now. Off = always shown")]
     public bool hideOutOfSight = true;
 
+    /// The player has picked this weapon up.
+    public static event System.Action<WeaponDef> Taken;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { Taken = null; }
+
     bool armed = true;
-    float phase, tossT = 1f;
+    float phase, tossT = 1f, hold;
     Vector3 tossFrom;
     Transform cam;
     LineRenderer ring;
@@ -133,12 +142,11 @@ public class WeaponPickup : MonoBehaviour
                 label.fontStyle = FontStyles.Bold;
                 label.alignment = TextAlignmentOptions.Center;
                 label.textWrappingMode = TextWrappingModes.NoWrap;
-                label.outlineWidth = 0.25f;
-                label.outlineColor = new Color32(30, 22, 30, 255);
-                label.rectTransform.sizeDelta = new Vector2(6f, 1.5f);
+                UIKit.Outlined(label);
+                label.rectTransform.sizeDelta = new Vector2(8f, 1.5f);
                 label.sortingOrder = 15;
             }
-            label.text = weapon.displayName;
+            label.text = weapon.displayName + (string.IsNullOrEmpty(weapon.role) ? "" : "\n<size=58%><color=#FFFFFFD0>" + weapon.role + "</color></size>");
             label.color = Color.Lerp(weapon.color, Color.white, 0.5f);
         }
     }
@@ -191,21 +199,35 @@ public class WeaponPickup : MonoBehaviour
             }
             return;
         }
-        if (dist > pickupRadius || UIState.ModalOpen || UIState.BuildMode || PlayerHealth.KnockedOut || EnemyLeech.PlayerHeld || Monowheel.Riding) return;
+        if (dist > pickupRadius || UIState.ModalOpen || UIState.BuildMode || PlayerHealth.KnockedOut || EnemyLeech.PlayerHeld || Monowheel.Riding) { Hold(0f); return; }
+        if (swapTime > 0f && pw.WouldSwap && hold + Time.deltaTime < swapTime) { Hold(hold + Time.deltaTime); return; }
+        Hold(0f);
         Take(pw);
+    }
+
+    /// How long he has been standing in the circle: it closes round the weapon meanwhile.
+    void Hold(float seconds)
+    {
+        if (hold == seconds) return;
+        hold = seconds;
+        if (ring != null) ring.transform.localScale = Vector3.one * Mathf.Lerp(1.35f, 0.45f, hold / Mathf.Max(0.01f, swapTime));
+        if (hold <= 0f && ring != null) ring.transform.localScale = Vector3.one;
     }
 
     void Take(PlayerWeapon pw)
     {
         var mine = weapon;
         var old = pw.Give(mine);
-        GameToast.Show("+ " + mine.displayName, Color.Lerp(mine.color, Color.white, 0.3f));
+        GameToast.Show("+ " + mine.displayName + (string.IsNullOrEmpty(mine.role) ? "" : ":  " + mine.role), Color.Lerp(mine.color, Color.white, 0.3f));
+        Taken?.Invoke(mine);
         if (pw.pickupTakeFx != null) FxPool.Play(pw.pickupTakeFx, pw.transform.position + Vector3.up * 0.1f, Quaternion.identity, pw.pickupFxScale, 2f);
         CameraShake.Kick(0.06f);
 
-        if (old == null || old == mine)
+        if (old == null || old == mine || old.starter)
         {
-            Destroy(gameObject);   // he had no weapon (or the same one): nothing to leave behind
+            // He had no weapon (or the same one): nothing to leave behind. The pistol he started with does not stay here
+            // either: every other weapon is better, and he would only swap it back in by accident on his way past.
+            Destroy(gameObject);
             return;
         }
         // the weapon he had falls down here

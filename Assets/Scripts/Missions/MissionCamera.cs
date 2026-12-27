@@ -15,13 +15,15 @@ public static class MissionCamera
     static CinemachineBrain brain;
     static CinemachineBlendDefinition blendWas;
     static CanvasGroup hud;
+    static GameObject eye;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { Playing = false; camObject = null; brain = null; hud = null; }
+    static void ResetStatics() { Playing = false; camObject = null; brain = null; hud = null; eye = null; }
 
     /// lookAt = the point that takes the player's place in the picture. closer: 1 = the usual distance, 0.8 = nearer.
     /// atTarget runs while the camera is there (it can take as long as it likes).
-    public static IEnumerator Show(Vector3 lookAt, float travel, float back, Func<IEnumerator> atTarget, string caption = null, Color? captionColor = null, float closer = 1f)
+    /// sight: a circle this big round the place is lit while the camera looks at it (m), so nothing important happens in the dark.
+    public static IEnumerator Show(Vector3 lookAt, float travel, float back, Func<IEnumerator> atTarget, string caption = null, Color? captionColor = null, float closer = 1f, float sight = 9f)
     {
         var cam = Camera.main;
         brain = cam != null ? cam.GetComponent<CinemachineBrain>() : null;
@@ -54,6 +56,13 @@ public static class MissionCamera
         l.Use2DDistance = false;
         l.UseCameraSpace = true;
         l.ReactionSettings = new CinemachineImpulseListener.ImpulseReaction { AmplitudeGain = 0f, FrequencyGain = 1f, Duration = 0.5f };
+
+        if (sight > 0f)
+        {
+            eye = new GameObject("Mission Camera Sight");
+            eye.transform.position = lookAt;
+            eye.AddComponent<FogRevealer>().radius = sight;
+        }
 
         var ui = GameObject.Find("MobileUI");
         if (ui != null)
@@ -100,6 +109,8 @@ public static class MissionCamera
         if (brain != null) brain.DefaultBlend = blendWas;
         if (camObject != null) UnityEngine.Object.Destroy(camObject);
         camObject = null;
+        if (eye != null) UnityEngine.Object.Destroy(eye);
+        eye = null;
         if (hud != null) hud.alpha = 1f;
         CinematicOverlay.Bars(false, 0.3f);
         UIState.Cinematic = false;

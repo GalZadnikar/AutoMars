@@ -97,6 +97,10 @@ public class LootDrop : MonoBehaviour
         hp.OnDied += OnDied;
         hp.OnHealed += OnHealed;
 
+        // crystals: every piece is a small crystal in the colour of the rock
+        var crystal = GetComponent<CrystalRock>();
+        if (crystal != null) { own = new LootPiece.OwnLook { mesh = CrystalMesh.Piece(), mats = new[] { CrystalMesh.Mat(crystal.colour) }, scale = Vector3.one }; return; }
+
         // the object's own model, for pieces that are small copies of it (taken now, before any hit flash swaps its materials)
         Transform from = melee != null && melee.visual != null ? melee.visual : transform;
         MeshFilter best = null; float bestSize = -1f;

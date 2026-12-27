@@ -160,6 +160,8 @@ public class EnemyBoss : MonoBehaviour, IPadRemovable
     public float arenaRadius = 15f;
     [Tooltip("The player this far from its home for 2 s (or knocked out): it walks back, heals and sleeps")]
     public float leashRadius = 22f;
+    [Tooltip("How much of its health it gets back then (1 = all). Less, and every try brings him nearer")]
+    [Range(0f, 1f)] public float healOnReset = 0.4f;
 
     [Header("Movement")]
     public float moveSpeed = 3.2f;
@@ -1109,7 +1111,7 @@ public class EnemyBoss : MonoBehaviour, IPadRemovable
         StopBrain();
         CleanupMove();
         KillAdds();
-        if (!Health.IsDead) Health.HealFull();
+        if (!Health.IsDead) Health.Heal(Health.maxHP * healOnReset);
         BossBar.Hide(this);
         leashT = 0f;
         PhaseIndex = 0;

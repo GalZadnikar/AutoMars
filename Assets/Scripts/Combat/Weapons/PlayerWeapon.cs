@@ -17,6 +17,9 @@ public class PlayerWeapon : MonoBehaviour
     /// Not 1 only while one of the weapon's hits deals its damage: enemies multiply their knockback with it,
     /// so a stream of small bullets doesn't pin them the way as many pickaxe blows would.
     public static float HitKnockScale { get; private set; } = 1f;
+    /// While a hit is being dealt: how a dying enemy is thrown (m/s), and whether the hit makes it stagger.
+    public static Vector3 Fling { get; private set; }
+    public static bool HitStaggers { get; private set; }
     /// HUD layout B (bottom bar): the player has two weapon slots and a pickup fills the empty one first.
     public static bool TwoSlots;
     /// Weapon level (WeaponProgress, bought at the Armory outpost): every hit's damage is multiplied by DamageScale,
@@ -24,7 +27,7 @@ public class PlayerWeapon : MonoBehaviour
     public static float DamageScale = 1f, ReloadTimeScale = 1f;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    static void ResetStatics() { Instance = null; HitKnockScale = 1f; TwoSlots = false; DamageScale = 1f; ReloadTimeScale = 1f; }
+    static void ResetStatics() { Instance = null; HitKnockScale = 1f; TwoSlots = false; DamageScale = 1f; ReloadTimeScale = 1f; Fling = Vector3.zero; HitStaggers = false; }
 
     [Header("Weapon")]
     [Tooltip("The weapon he has now (empty = none: the HUD tile is hidden). A pickup on the ground swaps it")]
@@ -33,6 +36,8 @@ public class PlayerWeapon : MonoBehaviour
     public WeaponDef weapon2;
     [Tooltip("With no enemy in range for this long, a magazine that isn't full is reloaded (s)")]
     public float idleReloadDelay = 1.2f;
+    [Tooltip("The weapon in the other slot is loaded meanwhile, round by round: a full magazine takes this many times its reload time. 0 = never")]
+    public float otherReload = 2f;
     [Tooltip("Off = he only shoots while standing (like the pickaxe). On = also while walking, at enemies in front of him")]
     public bool fireWhileMoving;
     [Tooltip("While walking: only enemies inside this arc in front of him are shot (degrees)")]
@@ -89,8 +94,13 @@ public class PlayerWeapon : MonoBehaviour
     public event Action OnWeaponChanged;
 
     JoystickPlayerController pc;
+    float clankAt;
+    /// The weapon in the other slot is clearly better against the enemy he is shooting at (the HUD makes that slot pulse).
+    public bool OtherFitsBetter => target != null && weapon != null && other != null && other.Fit(target) >= weapon.Fit(target) * 1.5f && other.Fit(target) >= 0.8f;
+
     WeaponDef other;     // the weapon in the slot that is not selected
     int otherAmmo;
+    float otherT;
     Health target;
     Vector3 aimPoint;
     float aim, cooldown, reloadT, idleT, kick, ringPunch, flashT;
@@ -130,6 +140,7 @@ public class PlayerWeapon : MonoBehaviour
     {
         target = null;
         aim = 0f;
+        if (pc != null) { pc.weaponSpeedMultiplier = 1f; pc.faceDirection = Vector3.zero; }
         if (ring != null) ring.gameObject.SetActive(false);
         if (flash != null) flash.enabled = false;
         beamOn = false;
@@ -175,6 +186,7 @@ public class PlayerWeapon : MonoBehaviour
         Ammo = otherAmmo;
         other = w;
         otherAmmo = a;
+        otherT = 0f;
         Slot = i;
         Reloading = false;
         cooldown = 0.2f;
@@ -183,6 +195,9 @@ public class PlayerWeapon : MonoBehaviour
         OnWeaponChanged?.Invoke();
         if (weapon != null && Ammo <= 0) StartReload();
     }
+
+    /// Taking another weapon now would leave one of his own behind (both slots are full; the pistol of the start does not count).
+    public bool WouldSwap => weapon != null && !weapon.starter && (!TwoSlots || (other != null && !other.starter));
 
     /// A weapon from a pickup. With two slots (HUD layout B) it goes into the empty slot if there is one;
     /// otherwise it replaces the selected slot. Returns the weapon that was replaced (null = nothing to drop).
@@ -194,6 +209,15 @@ public class PlayerWeapon : MonoBehaviour
             otherAmmo = def.magazine;
             OnWeaponChanged?.Invoke();
             return null;
+        }
+        // both hands full: the weapon he started with goes first, even when it is not the one he holds
+        if (TwoSlots && def != null && weapon != null && other != null && other.starter && !weapon.starter)
+        {
+            var old = other;
+            other = def;
+            otherAmmo = def.magazine;
+            OnWeaponChanged?.Invoke();
+            return old;
         }
         return Equip(def);
     }
@@ -209,6 +233,15 @@ public class PlayerWeapon : MonoBehaviour
     {
         Reloading = false;
         Ammo = Magazine;
+    }
+
+    /// The weapon he is not holding is never empty for long: changing over is a real choice when the magazine runs dry.
+    void LoadOther(float dt)
+    {
+        if (otherReload <= 0f || other == null || otherAmmo >= other.magazine) { otherT = 0f; return; }
+        otherT += dt;
+        float round = Mathf.Max(0.01f, other.reloadTime * ReloadTimeScale * otherReload / Mathf.Max(1, other.magazine));
+        while (otherT >= round && otherAmmo < other.magazine) { otherT -= round; otherAmmo++; }
     }
 
     void StartReload()
@@ -263,8 +296,10 @@ public class PlayerWeapon : MonoBehaviour
             else flash.intensity = (weapon != null ? weapon.flashLight : 1f) * (flashT / 0.07f);
         }
 
+        if (pc != null) { pc.weaponSpeedMultiplier = 1f; pc.faceDirection = Vector3.zero; }
         if (weapon == null) { target = null; aim = 0f; return; }
 
+        LoadOther(dt);
         if (Reloading)
         {
             reloadT += dt;
@@ -284,7 +319,8 @@ public class PlayerWeapon : MonoBehaviour
         idleT = target == null ? idleT + dt : 0f;
         if (!Reloading && Ammo < weapon.magazine && (Ammo <= 0 || idleT >= idleReloadDelay)) StartReload();
 
-        bool aiming = target != null && (!moving || fireWhileMoving);
+        bool onTheMove = fireWhileMoving || weapon.fireWhileMoving;
+        bool aiming = target != null && (!moving || onTheMove);
         aim = Mathf.MoveTowards(aim, aiming ? 1f : 0f, aimTime > 0f ? dt / aimTime : 1f);
         if (target == null)
         {
@@ -300,6 +336,13 @@ public class PlayerWeapon : MonoBehaviour
             var look = Quaternion.LookRotation(to);
             transform.rotation = Quaternion.RotateTowards(transform.rotation, look, turnSpeed * dt);
             angle = Quaternion.Angle(transform.rotation, look);
+        }
+
+        else if (moving && weapon.fireWhileMoving && to.sqrMagnitude > 0.0001f && pc != null)
+        {
+            // shoots on the move: he faces the enemy, whichever way he walks, and walks a little slower
+            pc.faceDirection = to;
+            pc.weaponSpeedMultiplier = weapon.moveFireSpeed;
         }
 
         bool ready = aiming && !Reloading && Ammo > 0 && aim >= 0.95f && angle <= (moving ? moveFireArc * 0.5f : faceAngle);
@@ -336,7 +379,7 @@ public class PlayerWeapon : MonoBehaviour
             kick = 1f;
             Vector3 from = muzzle != null ? muzzle.position : transform.position + Vector3.up * 1.3f;
             Vector3 dir = aimPoint - from;
-            float dmg = Mathf.Round(Mathf.Lerp(def.damage, Mathf.Max(def.damage, def.damageMax), heat));
+            float dmg = Mathf.Lerp(def.damage, Mathf.Max(def.damage, def.damageMax), heat);
             DealHit(def, target, dmg, aimPoint, dir.sqrMagnitude > 0.0001f ? dir.normalized : transform.forward, from, def.knockback);
             OnShot?.Invoke();
         }
@@ -419,11 +462,23 @@ public class PlayerWeapon : MonoBehaviour
     public bool DealHit(WeaponDef def, Health h, float damage, Vector3 point, Vector3 dir, Vector3 from, float knock)
     {
         if (h == null || h.IsDead || !h.isActiveAndEnabled) return false;
-        if (!Mathf.Approximately(DamageScale, 1f)) damage = Mathf.Max(1f, Mathf.Round(damage * DamageScale));   // weapon level
+        if (!Mathf.Approximately(DamageScale, 1f)) damage *= DamageScale;   // weapon level
+        if (def.farDamage < 1f)
+        {
+            // strong up close, weak at the end of its reach
+            Vector3 way = h.transform.position - from; way.y = 0f;
+            damage *= Mathf.Lerp(1f, def.farDamage, Mathf.Clamp01((way.magnitude - 1.2f) / Mathf.Max(0.5f, def.range - 1.2f)));
+        }
+        HitGrade grade;
+        damage = Mathf.Max(1f, EnemyTraits.Resolve(def, h, damage, out grade));   // not rounded: 2 x 1.25 would stay 2 and the upgrade would do nothing
         Vector3 flat = dir; flat.y = 0f;
         flat = flat.sqrMagnitude > 0.0001f ? flat.normalized : transform.forward;
         bool killed;
-        HitKnockScale = knock;
+        HitKnockScale = grade == HitGrade.Blocked ? knock * 0.4f : knock;
+        HitStaggers = def.staggers && grade != HitGrade.Blocked;
+        Fling = flat * def.launch;
+        DamageNumber.Grade = grade;
+        DamageNumber.Stacks = true;
         try
         {
             var mt = h.GetComponent<MeleeTarget>();
@@ -436,10 +491,24 @@ public class PlayerWeapon : MonoBehaviour
             {
                 float done = h.Damage(damage, gameObject);
                 killed = h.IsDead;
-                if (done > 0f) DamageNumber.Spawn(h.transform.position + Vector3.up * (h.barHeight + 0.4f), done, killed);
+                if (done > 0f) DamageNumber.Hit(h, done, grade, killed);
             }
         }
-        finally { HitKnockScale = 1f; }
+        finally
+        {
+            HitKnockScale = 1f;
+            HitStaggers = false;
+            Fling = Vector3.zero;
+            DamageNumber.Grade = HitGrade.Normal;
+            DamageNumber.Stacks = false;
+        }
+        if (grade == HitGrade.Blocked && Time.time - clankAt > 0.09f)
+        {
+            // it bounces off the plates: sparks instead of goo
+            clankAt = Time.time;
+            CombatFX.MeleeHit(point, -flat + Vector3.up * 0.5f, new Color(1f, 0.95f, 0.75f), 0.55f);
+        }
+        if (!killed && def.burnPerSecond > 0f) Burning.Light(h, def.burnPerSecond * DamageScale, def.burnTime, gameObject);
 
         if (h == target) ringPunch = 1f;
         // one camera kick per frame, however many pellets land in it (the kill always kicks)

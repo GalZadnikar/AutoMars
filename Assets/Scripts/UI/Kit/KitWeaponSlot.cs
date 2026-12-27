@@ -8,6 +8,7 @@ using UnityEngine.UI;
 ///  - Selected (this weapon is in the hands): lifted, yellow frame, yellow ammo bar (dark text while it is mostly full).
 ///  - Empty slot: fainter, a faint gun and EMPTY.
 ///  - Reloading: the slot darkens, a cyan ring fills around the seconds left, the ammo bar is empty.
+///  - Pulses green while its weapon would do much better against the enemy he is shooting at (armour, drones ...).
 /// Tap: take this slot's weapon (PlayerWeapon.SelectSlot); tap the slot that is already selected = reload now.
 public class KitWeaponSlot : MonoBehaviour
 {
@@ -42,7 +43,7 @@ public class KitWeaponSlot : MonoBehaviour
     PlayerTools tools;
     WeaponDef shown;
     int shownAmmo = -1, shownMag = -1, state = -1;
-    float sel, kick, pop, reloadShown = -1f;
+    float sel, kick, pop, call, reloadShown = -1f;
     bool wasReloading, darkText;
     Vector2 bodyPos, iconPos;
 
@@ -156,18 +157,23 @@ public class KitWeaponSlot : MonoBehaviour
             if (want != null && border.sprite != want) border.sprite = want;
             border.color = selected ? UIKit.Yellow : def == null ? lineEmpty : lineNormal;
         }
+        // the other weapon is the right one for this enemy: its slot pulses green until he takes it
+        bool better = def != null && !active && inHands && pw.OtherFitsBetter;
+        call = Mathf.MoveTowards(call, better ? 1f : 0f, dt * 5f);
+        float beat = call > 0f ? call * (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 9f)) : 0f;
         if (glow != null)
         {
-            glow.color = UIKit.A(UIKit.Yellow, 0.55f * e);
-            glow.enabled = e > 0.01f;
+            glow.color = call > 0f ? UIKit.A(UIKit.Good, 0.25f * call + 0.65f * beat) : UIKit.A(UIKit.Yellow, 0.55f * e);
+            glow.enabled = e > 0.01f || call > 0.01f;
         }
+        if (call > 0f && border != null) border.color = Color.Lerp(lineNormal, UIKit.Good, call);
 
         pop = Mathf.MoveTowards(pop, 0f, dt * 4f);
         kick = Mathf.MoveTowards(kick, 0f, dt * 9f);
         if (body != null)
         {
-            body.anchoredPosition = bodyPos + Vector2.up * (lift * e);
-            float s = 1f + 0.08f * pop * pop;
+            body.anchoredPosition = bodyPos + Vector2.up * (lift * e + 10f * beat);
+            float s = 1f + 0.08f * pop * pop + 0.06f * beat;
             body.localScale = new Vector3(s, s, 1f);
         }
         if (icon != null)

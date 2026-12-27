@@ -13,6 +13,7 @@ public class GameToast : MonoBehaviour
     TMP_Text text;
     Image band, band2;
     float t;
+    bool isLow;
     const float Duration = 2.2f;
 
     public static void Show(string message, Color color)
@@ -85,8 +86,22 @@ public class GameToast : MonoBehaviour
 
     void Update()
     {
-        t = Mathf.Max(0f, t - Time.unscaledDeltaTime);
-        float a = Mathf.Clamp01(t / 0.35f);
+        bool wait = UIState.ModalOpen;   // a popup is open: it comes after that, not on top of it
+        if (!wait) t = Mathf.Max(0f, t - Time.unscaledDeltaTime);
+        // while he says something the band goes under him, or it would cover the speech bubble
+        if (band != null)
+        {
+            bool low = PlayerSpeech.Speaking;
+            if (low != isLow)
+            {
+                isLow = low;
+                var r = (RectTransform)transform;
+                float y = 1f - (low ? 505f : 286f) / 844f;
+                r.anchorMin = new Vector2(0f, y);
+                r.anchorMax = new Vector2(1f, y);
+            }
+        }
+        float a = wait ? 0f : Mathf.Clamp01(t / 0.35f);
         var c = text.color;
         c.a = a;
         text.color = c;

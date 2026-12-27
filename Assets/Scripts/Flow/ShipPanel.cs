@@ -96,6 +96,7 @@ public class ShipPanel : MonoBehaviour
     {
         var proj = ShipProject.Instance;
         if (proj != null) { RefreshProject(proj); return; }
+        if (shown.wreckedForGood) { RefreshWreck(); return; }
         int have = KeyItems.Crystals, need = shown.crystalsNeeded;
         int sig = (have * 31 + need) * 2 + (shown.repaired ? 1 : 0);
         if (sig == signature) return;
@@ -144,6 +145,26 @@ public class ShipPanel : MonoBehaviour
         if (buttonImage != null && canSprite != null) buttonImage.sprite = canSprite;
         if (buttonLabel != null) buttonLabel.text = shown.repaired ? "DONE" : shown.CanRepair ? "REPAIR" : "OK";
         if (button != null) button.interactable = !shown.repaired;
+    }
+
+    /// The ship is finished for good: the popup only says so (OK shows the other way out).
+    void RefreshWreck()
+    {
+        const int sig = 4242;
+        if (sig == signature) return;
+        signature = sig;
+        if (titleText != null) titleText.text = shown.displayName;
+        if (header != null) header.color = headerColor;
+        if (icon != null) { icon.sprite = crystalIcon; icon.enabled = crystalIcon != null; }
+        if (levelText != null) levelText.text = "";
+        if (headlineText != null) headlineText.text = "<color=" + Bad + ">" + shown.wreckHeadline + "</color>";
+        Line(0, shown.wreckLine);
+        Line(1, null);
+        Line(2, null);
+        if (crystalChip != null && crystalChip.activeSelf) crystalChip.SetActive(false);
+        if (buttonImage != null && canSprite != null) buttonImage.sprite = canSprite;
+        if (buttonLabel != null) buttonLabel.text = "OK";
+        if (button != null) button.interactable = true;
     }
 
     /// World scenes: the ship is a project of several parts (ShipProject). The lines are the checklist.
@@ -203,7 +224,7 @@ public class ShipPanel : MonoBehaviour
             Acknowledged?.Invoke();
             return;
         }
-        if (s.CanRepair)
+        if (!s.wreckedForGood && s.CanRepair)
         {
             if (s.TryRepair())
             {

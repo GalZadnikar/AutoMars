@@ -239,7 +239,7 @@ public static class CaveTrip
             }
             DiamondSecured?.Invoke();
         }
-        else if (diamond) GameToast.Show("THE DIAMOND WAS LOST IN THE CAVE", new Color(1f, 0.45f, 0.35f));
+        else if (diamond) GameToast.Show(PaysGems ? "THE DIAMOND WAS LOST IN THE CAVE" : "THE CORE IS STILL IN THE CAVE", new Color(1f, 0.45f, 0.35f));
         yield return new WaitForSecondsRealtime(0.4f);
         Busy = false;
     }

@@ -126,14 +126,23 @@ public class SpawnSpot : MonoBehaviour
         spawnedOnce = true;
         Vector3 pos = transform.position;
         var paint = GroundPaint.Find();
-        for (int tries = 0; tries < 16; tries++)
+        // things that stand still (rocks, crystals) keep their distance from what already stands there
+        var body = prefab.GetComponent<MeleeTarget>();
+        float size = body != null && body.breakOnDeath ? body.radius * prefab.transform.localScale.x : 0f;
+        for (int tries = 0; tries < (size > 0f ? 48 : 16); tries++)
         {
             Vector2 r = Random.insideUnitCircle * Mathf.Max(0f, radius);
             Vector3 p = transform.position + new Vector3(r.x, 0f, r.y);
             if (paint != null && paint.LandSD(p.x, p.z) < 1f) continue;   // not over a hole
             bool crowded = false;
+            float apart = Mathf.Max(1.4f, size * 2.1f);
             foreach (var m in members)
-                if (m.go != null && (m.go.transform.position - p).sqrMagnitude < 1.4f * 1.4f) { crowded = true; break; }
+                if (m.go != null && Flat(m.go.transform.position - p) < apart) { crowded = true; break; }
+            if (!crowded && size > 0f)
+                foreach (var o in MeleeTarget.All)
+                    if (o != null && o.breakOnDeath && Flat(o.transform.position - p) < size + o.radius * o.transform.lossyScale.x + 0.15f) { crowded = true; break; }
+            // ... nor in a tree, a wall or a building
+            if (!crowded && size > 0f && Physics.CheckSphere(new Vector3(p.x, GroundUtil.Height(p, transform.position.y) + size * 0.75f + 0.35f, p.z), size * 0.75f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) crowded = true;
             pos = p;
             if (!crowded) break;
         }
@@ -159,6 +168,7 @@ public class SpawnSpot : MonoBehaviour
             Vector3 home = transform.position; home.y = GroundUtil.Height(home, home.y);
             drone.home = home;
             drone.homeRadius = Mathf.Max(1f, radius);
+            if (noticeRange > 0f) { drone.detectRange = noticeRange; drone.loseRange = Mathf.Max(noticeRange + 3f, drone.attackRange); }
             if (leashRadius > 0f) drone.leashRadius = leashRadius;
         }
         if (member.melee != null && spider == null) member.melee.respawnDelay = 0f;
@@ -166,6 +176,8 @@ public class SpawnSpot : MonoBehaviour
         members.Add(member);
         return go;
     }
+
+    static float Flat(Vector3 v) { v.y = 0f; return v.magnitude; }
 
     // ------------------------------------------------------------------ countdown
 
@@ -194,8 +206,7 @@ public class SpawnSpot : MonoBehaviour
                 label.fontStyle = FontStyles.Bold;
                 label.textWrappingMode = TextWrappingModes.NoWrap;
                 label.rectTransform.sizeDelta = new Vector2(6f, 2f);
-                label.outlineWidth = 0.22f;
-                label.outlineColor = new Color32(40, 20, 30, 255);
+                UIKit.Outlined(label);
             }
             label.fontSize = labelSize;
             label.color = labelColor;

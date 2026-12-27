@@ -62,8 +62,7 @@ public class SpawnPad : MonoBehaviour
         label.alignment = TextAlignmentOptions.Center;
         label.textWrappingMode = TextWrappingModes.NoWrap;
         label.rectTransform.sizeDelta = new Vector2(8f, 2f);
-        label.outlineWidth = 0.22f;
-        label.outlineColor = new Color32(30, 22, 20, 255);
+        UIKit.Outlined(label);
     }
 
     LineRenderer Circle(string name, float r, float width)

@@ -21,7 +21,7 @@ public class BuddyBot : MonoBehaviour, IPadRemovable
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics() { Instance = null; }
 
-    public enum Job { Follow, Fight, Mine, Dig }
+    public enum Job { Follow, Fight, Mine, Dig, Empty }
 
     [Header("Follow")]
     [Tooltip("Found automatically")]
@@ -61,6 +61,19 @@ public class BuddyBot : MonoBehaviour, IPadRemovable
     public float digRate = 0.9f;
     public float digReach = 2.6f;
     public int digPower = 1;
+
+    [Header("Helper of the story (RobotBay switches these on)")]
+    [Tooltip("He gets better together with the player's tools: Mine Power = pickaxe level, Dig Power = shovel level, his shots grow with the weapon level")]
+    public bool growsWithPlayer;
+    [Tooltip("When the player's sand bag is nearly full he empties it; the sand goes straight to the counter")]
+    public bool emptiesBag;
+    [Range(0.1f, 1f)] public float emptyAt = 0.9f;
+    [Tooltip("Sand per second out of the bag")]
+    public float emptyPerSecond = 45f;
+    [Tooltip("Seconds of rest before he can empty the bag again")]
+    public float emptyRest = 30f;
+    /// Start where he was put, not at the player's shoulder.
+    [System.NonSerialized] public bool startHere;
 
     [Header("Look")]
     [Tooltip("The part that tilts and bobs. Empty = first child")]
@@ -123,12 +136,13 @@ public class BuddyBot : MonoBehaviour, IPadRemovable
             var ph = PlayerHealth.Instance;
             if (ph == null) return;
             player = ph.transform;
-            transform.position = Home();
+            if (!startHere) transform.position = Home();
         }
         float dt = Time.deltaTime;
         TapCheck(dt);
 
         // look for work a few times a second
+        restT -= dt;
         scanT -= dt;
         if (scanT <= 0f) { scanT = 0.2f; Scan(); }
 
@@ -149,6 +163,17 @@ public class BuddyBot : MonoBehaviour, IPadRemovable
                     Projectile.Fire(EyePos, enemy, shot, Team.Player, gameObject);
                 }
                 break;
+
+            case Job.Empty:
+            {
+                if (bag == null || bag.Stored <= 0.01f) { Current = Job.Follow; break; }
+                goal = player.position - player.right * 1.1f + Vector3.up * 1.9f - player.forward * 0.4f;
+                lookAt = player.position;
+                if (Flat(transform.position, player.position) > 2.4f) break;
+                beamOn = true;
+                EmptyBag(dt, out beamTo);
+                break;
+            }
 
             case Job.Mine:
             {
@@ -236,9 +261,55 @@ public class BuddyBot : MonoBehaviour, IPadRemovable
         return p;
     }
 
-    /// Picks the job: an enemy first, then a rock, then sand.
+    SuctionGun bag;
+    float restT, emptied;
+    float baseShot = -1f, baseMine = -1f;
+
+    /// He keeps up with the player's tools.
+    void Grow()
+    {
+        if (!growsWithPlayer) return;
+        if (baseShot < 0f) { baseShot = shot.damage; baseMine = mineDamage; }
+        var tp = ToolProgress.Instance;
+        if (tp != null)
+        {
+            minePower = tp.pickaxeLevel;
+            digPower = tp.shovelLevel;
+            mineDamage = baseMine * (1f + 0.45f * (tp.pickaxeLevel - 1));
+        }
+        shot.damage = baseShot * PlayerWeapon.DamageScale;
+    }
+
+    bool WantsBag()
+    {
+        if (!emptiesBag || restT > 0f) return false;
+        if (bag == null) bag = FindFirstObjectByType<SuctionGun>(FindObjectsInactive.Include);
+        if (bag == null || bag.unlimitedCapacity || bag.Unloading) return false;
+        return Current == Job.Empty ? bag.Stored > 0.01f : bag.Fill >= emptyAt;
+    }
+
+    /// The sand flies out of the bag to him, and from there to the counter.
+    void EmptyBag(float dt, out Vector3 from)
+    {
+        from = player.position + Vector3.up * 0.8f - player.right * 0.35f;
+        float got = bag.TakeOut(emptyPerSecond * dt);
+        emptied += got;
+        sandBank += got;
+        int whole = Mathf.FloorToInt(sandBank + 0.001f);
+        if (whole > 0 && Economy.Instance != null) { sandBank -= whole; Economy.Instance.Add(ResourceKind.Sand, whole); }
+        puffT -= dt;
+        if (puffT <= 0f) { puffT = 0.12f; CombatFX.SandDig(from, (EyePos - from).normalized, new Color(1f, 0.8f, 0.35f), 0.7f); }
+        if (bag.Stored > 0.01f) return;
+        LootGainText.Add(ResourceKind.Sand, Mathf.RoundToInt(emptied));
+        emptied = 0f;
+        restT = emptyRest;
+        Current = Job.Follow;
+    }
+
+    /// Picks the job: an enemy first, then a full bag, then a rock, then sand.
     void Scan()
     {
+        Grow();
         if (PlayerHealth.KnockedOut || UIState.Cinematic) { Current = Job.Follow; return; }
 
         if (fights)
@@ -247,6 +318,13 @@ public class BuddyBot : MonoBehaviour, IPadRemovable
             if (e != null) { enemy = e; Current = Job.Fight; return; }
         }
         enemy = null;
+
+        if (WantsBag())
+        {
+            if (Current != Job.Empty) GameToast.Show("BUDDY EMPTIES YOUR BAG", beamColor);
+            Current = Job.Empty;
+            return;
+        }
 
         if (mines)
         {
@@ -259,9 +337,10 @@ public class BuddyBot : MonoBehaviour, IPadRemovable
                 {
                     var t = all[i];
                     if (t == null || !t.Alive || !t.breakOnDeath || t.TooHardFor(minePower)) continue;
-                    if (SandField.BlockedAt(t.transform.position + (player.position - t.transform.position).normalized * (t.radius + 0.35f))) continue;   // still buried
                     float d = Flat(t.transform.position, player.position) - t.radius;
-                    if (d < best) { best = d; rock = t; }
+                    if (d >= best) continue;
+                    if (SandField.BlockedAt(t.transform.position + (player.position - t.transform.position).normalized * (t.radius + 0.35f))) continue;   // still buried
+                    best = d; rock = t;
                 }
             }
             if (rock != null) { Current = Job.Mine; return; }
@@ -386,8 +465,7 @@ public class BuddyBot : MonoBehaviour, IPadRemovable
             confirmLabel.textWrappingMode = TextWrappingModes.NoWrap;
             confirmLabel.rectTransform.sizeDelta = new Vector2(6f, 2f);
             confirmLabel.color = new Color(1f, 0.45f, 0.38f);
-            confirmLabel.outlineWidth = 0.25f;
-            confirmLabel.outlineColor = new Color32(40, 15, 15, 255);
+            UIKit.Outlined(confirmLabel);
         }
         confirmLabel.gameObject.SetActive(on);
         if (!on) return;

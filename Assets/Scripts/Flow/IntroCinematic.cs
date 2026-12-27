@@ -7,7 +7,7 @@ using UnityEngine;
 ///   1 CRUISE   the ship flies towards the red planet, the camera swings from in front of it to behind it
 ///   2 IMPACT   an asteroid hits the right side: explosion, flash, shake, the right engine dies
 ///   3 FALL     the ship tumbles towards the planet, smoking and burning; the planet fills the screen
-///   4 ENTRY    orange heat at the screen edges, then a white flash -> GamePlay_Flow (CrashArrival)
+///   4 ENTRY    orange heat at the screen edges, then a white flash -> the level (GameFlow.GameScene, CrashArrival)
 ///
 /// Everything is driven from here (no Timeline): times, distances and captions are fields below.
 /// Built by Tools > AutoMars > Flow > Build Intro Scene.

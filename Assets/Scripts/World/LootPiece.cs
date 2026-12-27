@@ -33,7 +33,7 @@ public class LootPiece : MonoBehaviour
     static void ResetStatics()
     {
         All.Clear(); roots.Clear(); mats.Clear();
-        ringMat = null; quad = null; chunkMesh = null; gemMesh = null; cylinder = null; cube = null;
+        ringMat = null; quad = null; chunkMesh = null; gemMesh = null; cylinder = null; cube = null; ingotMesh = null;
     }
 
     public ResourceKind kind;
@@ -56,7 +56,9 @@ public class LootPiece : MonoBehaviour
             case ResourceKind.Gems: return new Color(0.4f, 0.78f, 1f);
             case ResourceKind.Sand: return new Color(0.93f, 0.76f, 0.47f);
             case ResourceKind.Bricks: return new Color(0.85f, 0.45f, 0.32f);
-            default: return new Color(0.66f, 0.58f, 0.52f);
+            case ResourceKind.Scrap: return new Color(0.63f, 0.68f, 0.72f);
+            case ResourceKind.Metal: return new Color(0.78f, 0.88f, 0.97f);
+            default: return new Color(0.25f, 0.95f, 0.88f);   // crystals
         }
     }
 
@@ -74,7 +76,7 @@ public class LootPiece : MonoBehaviour
         p.kind = kind;
         p.value = Mathf.Max(1, value);
         p.s = s;
-        p.hover = kind == ResourceKind.Coins || kind == ResourceKind.Gems ? 0.28f : 0f;
+        p.hover = kind == ResourceKind.Coins || kind == ResourceKind.Gems || kind == ResourceKind.Metal || kind == ResourceKind.Stone ? 0.28f : 0f;
 
         look.transform.SetParent(go.transform, false);
         look.transform.localPosition = Vector3.zero;
@@ -251,7 +253,7 @@ public class LootPiece : MonoBehaviour
     static readonly Dictionary<int, Transform> roots = new Dictionary<int, Transform>();
     static readonly Dictionary<ResourceKind, Material> mats = new Dictionary<ResourceKind, Material>();
     static Material ringMat;
-    static Mesh quad, chunkMesh, gemMesh, cylinder, cube;
+    static Mesh quad, chunkMesh, gemMesh, cylinder, cube, ingotMesh;
 
     /// The pieces live under one "Loot Pieces" object in the scene of the thing that dropped them
     /// (so loot dropped in the cave leaves with the cave).
@@ -316,6 +318,35 @@ public class LootPiece : MonoBehaviour
                 mf.sharedMesh = cube;
                 m.transform.localScale = new Vector3(size, size * 0.5f, size * 0.6f);
                 break;
+            case ResourceKind.Scrap:
+                // a bent plate or a bit of pipe
+                if (cube == null) cube = Resources.GetBuiltinResource<Mesh>("Cube.fbx");
+                if (cylinder == null) cylinder = Resources.GetBuiltinResource<Mesh>("Cylinder.fbx");
+                bool pipe = Random.value < 0.4f;
+                mf.sharedMesh = pipe ? cylinder : cube;
+                m.transform.localScale = pipe ? new Vector3(size * 0.34f, size * 0.5f, size * 0.34f)
+                                              : new Vector3(size * Random.Range(0.7f, 1f), size * 0.16f, size * Random.Range(0.5f, 0.8f));
+                if (!pipe && Random.value < 0.6f)
+                {
+                    var flap = new GameObject("Flap");
+                    flap.transform.SetParent(root.transform, false);
+                    flap.AddComponent<MeshFilter>().sharedMesh = cube;
+                    flap.AddComponent<MeshRenderer>().sharedMaterial = Mat(kind);
+                    flap.transform.localPosition = new Vector3(m.transform.localScale.x * 0.45f, size * 0.18f, 0f);
+                    flap.transform.localRotation = Quaternion.Euler(0f, 0f, 62f);
+                    flap.transform.localScale = new Vector3(size * 0.42f, size * 0.14f, m.transform.localScale.z);
+                }
+                break;
+            case ResourceKind.Metal:
+                mf.sharedMesh = IngotMesh();
+                m.transform.localScale = new Vector3(size * 1.15f, size * 0.55f, size * 0.7f);
+                break;
+            case ResourceKind.Stone:
+                mf.sharedMesh = CrystalMesh.Piece();
+                mr.sharedMaterial = CrystalMesh.Mat("Teal");
+                m.transform.localScale = Vector3.one * size * Random.Range(0.95f, 1.3f);
+                m.transform.localRotation = Quaternion.Euler(0f, 0f, Random.Range(8f, 26f));
+                break;
             default:
                 mf.sharedMesh = ChunkMesh();
                 m.transform.localScale = Vector3.Scale(Vector3.one * size * Random.Range(0.85f, 1.2f),
@@ -334,7 +365,7 @@ public class LootPiece : MonoBehaviour
         Color c = ColorOf(kind);
         mat.color = c;
         if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
-        if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", kind == ResourceKind.Gems ? 0.85f : kind == ResourceKind.Coins ? 0.6f : 0.1f);
+        if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", kind == ResourceKind.Gems ? 0.85f : kind == ResourceKind.Coins ? 0.6f : kind == ResourceKind.Metal ? 0.7f : kind == ResourceKind.Scrap ? 0.45f : 0.1f);
         mat.enableInstancing = true;
         mats[kind] = mat;
         return mat;
@@ -407,6 +438,20 @@ public class LootPiece : MonoBehaviour
         return gemMesh = Flat("Loot Gem", v, f);
     }
 
+    /// A metal bar: a box that gets narrower to the top.
+    public static Mesh IngotMesh()
+    {
+        if (ingotMesh != null) return ingotMesh;
+        const float t = 0.33f, u = 0.3f;
+        var v = new[]
+        {
+            new Vector3(-0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, -0.5f), new Vector3(0.5f, -0.5f, 0.5f), new Vector3(-0.5f, -0.5f, 0.5f),
+            new Vector3(-t, 0.5f, -u), new Vector3(t, 0.5f, -u), new Vector3(t, 0.5f, u), new Vector3(-t, 0.5f, u),
+        };
+        int[] f = { 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7 };
+        return ingotMesh = Flat("Loot Ingot", v, f);
+    }
+
     /// Flat-shaded mesh from a convex shape around the origin (every face gets its own corners, facing out).
     static Mesh Flat(string name, Vector3[] v, int[] f)
     {
@@ -426,7 +471,7 @@ public class LootPiece : MonoBehaviour
     }
 }
 
-/// "+3 STONE" over the player's head when loot pieces arrive. Pieces that arrive close together add up in
+/// "+3 CRYSTALS" over the player's head when loot pieces arrive. Pieces that arrive close together add up in
 /// one text instead of a text each.
 public class LootGainText : MonoBehaviour
 {
@@ -442,7 +487,7 @@ public class LootGainText : MonoBehaviour
     ResourceKind kind;
     TextMeshPro text;
     int total;
-    float age, pop;
+    float age, pop, lift;
 
     public static void Add(ResourceKind kind, int amount)
     {
@@ -456,8 +501,7 @@ public class LootGainText : MonoBehaviour
             t.alignment = TextAlignmentOptions.Center;
             t.textWrappingMode = TextWrappingModes.NoWrap;
             t.color = Color.Lerp(LootPiece.ColorOf(kind), Color.white, 0.35f);
-            t.outlineWidth = 0.25f;
-            t.outlineColor = new Color32(45, 28, 18, 255);
+            UIKit.Outlined(t);
             t.rectTransform.sizeDelta = new Vector2(6f, 2f);
             t.sortingOrder = 21;
             g = go.AddComponent<LootGainText>();
@@ -493,7 +537,13 @@ public class LootGainText : MonoBehaviour
         // one line per kind, stacked over the player's head
         int row = 0;
         foreach (var kv in live) if (kv.Value != null && kv.Value != this && (int)kv.Key < (int)kind) row++;
-        transform.position = PlayerHealth.Instance.transform.position + Vector3.up * (Height + row * 0.5f + Mathf.Min(age, Hold) * 0.25f);
+        // over the bars for air and sand, if they are there
+        float bars = 0f;
+        if (AirSupply.Instance != null && AirSupply.Instance.BarShown) bars += 0.5f;
+        if (SandHUD.BarShown) bars += 0.55f;
+        lift = Mathf.MoveTowards(lift, bars, Time.deltaTime * 3f);
+        if (age <= Time.deltaTime) lift = bars;
+        transform.position = PlayerHealth.Instance.transform.position + Vector3.up * (Height + lift + row * 0.5f + Mathf.Min(age, Hold) * 0.25f);
         var cam = Camera.main;
         if (cam != null) transform.rotation = cam.transform.rotation;
     }

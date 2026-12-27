@@ -105,8 +105,7 @@ public class BuildSpot : MonoBehaviour
         sign.fontStyle = FontStyles.Bold;
         sign.alignment = TextAlignmentOptions.Center;
         sign.textWrappingMode = TextWrappingModes.NoWrap;
-        sign.outlineWidth = 0.25f;
-        sign.outlineColor = new Color32(20, 30, 45, 255);
+        UIKit.Outlined(sign);
         sign.rectTransform.sizeDelta = new Vector2(6f, 2f);
         sign.sortingOrder = 15;
 

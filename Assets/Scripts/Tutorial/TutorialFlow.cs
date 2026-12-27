@@ -2,11 +2,11 @@ using System;
 using System.Collections;
 using UnityEngine;
 
-/// The tutorial of GamePlay_Flow, right after the crash arrival. One goal at a time; each goal is shown in the
+/// The tutorial, right after the crash arrival (the Journey goes on when it is done). One goal at a time; each goal is shown in the
 /// GoalBanner at the top, the GuideArrow trail points the way, and finishing it pays a few coins.
 ///
-///   1  SHIP      walk to the wreck. Its popup says a DIAMOND is needed; the hand taps OK
-///   2  REVEAL    the camera flies to the diamond and back (GoalReveal). The way stays dark
+///   1  SHIP      walk to the wreck. Its popup says it will never fly again; the hand taps OK
+///   2  REVEAL    the camera flies to the old rover and back (GoalReveal): that is the way out. The way stays dark
 ///   3  ENEMY     once the player is well away from the ship, a scorpion comes out of the dark: a little faster than
 ///                the player, more HP, small damage. When it is on screen the game pauses: popup, OK goes on. No HP bar
 ///                yet. Its first sting cracks the pump: it starts leaking (a hissing jet of vapour, more with every
@@ -48,7 +48,7 @@ public class TutorialFlow : MonoBehaviour
     [Header("Scene")]
     public Transform player;
     public CrashedShip ship;
-    [Tooltip("The diamond (end goal)")]
+    [Tooltip("The way out: the old rover (end goal)")]
     public Transform endGoal;
     public HomeBase home;
     public SandField sandField;
@@ -63,9 +63,9 @@ public class TutorialFlow : MonoBehaviour
     public string shipGoal = "CHECK YOUR SHIP";
     public string shipOkGoal = "TAP OK";
 
-    [Header("2 Diamond reveal")]
-    public string revealLine = "A diamond! That's a long way...";
-    public string walkGoal = "GO TO THE DIAMOND";
+    [Header("2 The way out (camera shot)")]
+    public string revealLine = "A rover! If I can fix it, I can get out of here.";
+    public string walkGoal = "GO TO THE ROVER";
 
     [Header("3 Enemy")]
     public string enemyGoal = "KILL THE SCORPION";
@@ -131,7 +131,7 @@ public class TutorialFlow : MonoBehaviour
     public string unloadGoal = "PUT THE SAND IN";
     public string bricksGoal = "PICK UP THE BRICKS";
     public string upgradeGoal = "UPGRADE THE BASE";
-    public string endLine = "More room! Now let's get that diamond.";
+    public string endLine = "More room! Now let's fix that rover.";
 
     [Header("Rewards (coins)")]
     public int stepCoins = 5;
@@ -224,6 +224,7 @@ public class TutorialFlow : MonoBehaviour
         GoalBanner.RewardFor = () => Running ? GoalReward(Current) : 0;
         PlayerHealthHUD.BarHidden = true;   // comes on when the tutorial is done
         HomeBase.SandBlocked = true;        // the sand has to go into the brick maker
+        SuctionGun.NeverFull = true;        // ... and a full bag must not stop him from clearing the pile
         ShipPanel.Acknowledged += OnShipOk;
         BaseUpgradePanel.Upgraded += OnUpgraded;
     }
@@ -271,7 +272,7 @@ public class TutorialFlow : MonoBehaviour
     public static void SkipStep()
     {
         var t = Instance;
-        if (t == null || !Running) { KeeperRescue.SkipStep(); return; }   // after the tutorial: the keeper rescues
+        if (t == null || !Running) { if (!Journey.SkipGoal()) KeeperRescue.SkipStep(); return; }   // after the tutorial: the journey's goals
         t.skipStep = true;
         InfoPopup.CloseNow();
         switch (Current)
@@ -581,6 +582,7 @@ public class TutorialFlow : MonoBehaviour
             yield return GoalBanner.Complete(stepCoins);
         }
         HomeBase.SandBlocked = false;
+        SuctionGun.NeverFull = false;
 
         // 9 ---- pick the bricks up
         Current = Step.Bricks; skipStep = false;
@@ -653,6 +655,7 @@ public class TutorialFlow : MonoBehaviour
         PlayerHealthHUD.BarHidden = false;
         AirSupply.NoDamage = false;
         HomeBase.SandBlocked = false;
+        SuctionGun.NeverFull = false;
         if (BaseUpgradePanel.Instance != null) BaseUpgradePanel.Instance.available = true;
         if (airChanged && air != null) air.airSeconds = airWas;
         airChanged = false;

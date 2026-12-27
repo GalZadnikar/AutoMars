@@ -23,6 +23,8 @@ public class LevelStart : MonoBehaviour
     public int sand;
     public int stone;
     public int bricks;
+    public int scrap;
+    public int metal;
 
     [Header("World")]
     [Tooltip("On = no fog of war: the whole map is visible")]
@@ -56,6 +58,8 @@ public class LevelStart : MonoBehaviour
             if (sand > 0) eco.Add(ResourceKind.Sand, sand);
             if (stone > 0) eco.Add(ResourceKind.Stone, stone);
             if (bricks > 0) eco.Add(ResourceKind.Bricks, bricks);
+            if (scrap > 0) eco.Add(ResourceKind.Scrap, scrap);
+            if (metal > 0) eco.Add(ResourceKind.Metal, metal);
         }
         if (revealMap && FogOfWar.Instance != null) FogOfWar.Instance.revealAll = true;
         if (godMode) PlayerHealth.GodMode = true;

@@ -15,6 +15,8 @@ public class SandHUD : MonoBehaviour
     [Tooltip("Old 'CLEAR THE AREA' panel at the top of the screen (each sand field now has its own % label)")]
     public bool showAreaPanel = false;
 
+    PlayerTools tools;
+    static readonly Color Amber = new Color(1f, 0.72f, 0.2f);
     static readonly Color Green = new Color(0.45f, 0.85f, 0.2f);
     static readonly Color Red = new Color(0.95f, 0.3f, 0.25f);
     static readonly Color Blue = new Color(0.25f, 0.62f, 1f);
@@ -25,12 +27,18 @@ public class SandHUD : MonoBehaviour
     TMP_Text tankLabel, tankShadow, areaTitle, areaPct;
     Sprite rounded;
     Texture2D roundedTex;
-    float shownFill;
+    float shownFill, lastStored, usedAt = -10f;
+
+    static SandHUD instance;
+    /// The bar with the sand in his bag is over his head right now.
+    public static bool BarShown => instance != null && instance.tankRoot != null && instance.tankRoot.gameObject.activeInHierarchy;
+    /// Where that bar is on the screen (pixels).
+    public static Vector2 BarAt { get; private set; }
 
     void OnEnable()
     {
         if (gun == null) gun = GetComponent<SuctionGun>();
-        if (Application.isPlaying) Build();
+        if (Application.isPlaying) { instance = this; Build(); }
     }
 
     void OnDisable()
@@ -57,18 +65,27 @@ public class SandHUD : MonoBehaviour
         var cam = Camera.main;
 
         // --- tank bar above the player
-        bool showTank = cam != null && (gun.Stored > 0.01f || nearSand);
+        if (tools == null) tools = gun.player.GetComponent<PlayerTools>();
+        bool owns = tools == null || tools.hasSandTool;
+        // empty, it only shows while he digs
+        if (gun.Stored > lastStored + 0.001f || Time.time - SuctionGun.RefusedAt < 1f) usedAt = Time.time;
+        lastStored = gun.Stored;
+        bool showTank = cam != null && owns && !UIState.Cinematic && (gun.Stored >= 1f || Time.time - usedAt < 1.5f);
         if (tankRoot.gameObject.activeSelf != showTank) tankRoot.gameObject.SetActive(showTank);
         if (showTank)
         {
             Vector3 sp = cam.WorldToScreenPoint(pos + Vector3.up * barHeight);
+            BarAt = sp;
             RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, sp, null, out var lp);
             tankRoot.anchoredPosition = lp;
             float frac = gun.unlimitedCapacity ? 1f : gun.capacity > 0 ? gun.Stored / gun.capacity : 0f;
             shownFill = Mathf.Lerp(shownFill, frac, Time.deltaTime * 12f);
             tankFill.anchorMax = new Vector2(Mathf.Clamp01(shownFill), 1f);
-            tankFillImg.color = gun.IsFull ? Red : Green;
-            string txt = gun.IsFull ? "FULL" : gun.unlimitedCapacity ? Mathf.FloorToInt(gun.Stored) + " / \u221E" : Mathf.FloorToInt(gun.Stored) + "/" + gun.capacity;
+            // green, then orange, red and pulsing when it is full
+            float k = gun.unlimitedCapacity ? 0f : gun.Fill;
+            tankFillImg.color = gun.IsFull ? Red : Color.Lerp(Green, Amber, Mathf.InverseLerp(0.6f, 0.95f, k));
+            tankRoot.localScale = Vector3.one * (gun.IsFull ? 1f + 0.05f * Mathf.Sin(Time.unscaledTime * 9f) : 1f);
+            string txt = gun.IsFull ? "BAG FULL" : gun.unlimitedCapacity ? Mathf.FloorToInt(gun.Stored) + " / \u221E" : Mathf.FloorToInt(gun.Stored) + " / " + gun.capacity;
             tankLabel.text = txt; tankShadow.text = txt;
             tankLabel.color = gun.IsFull ? Red : Color.white;
         }
@@ -122,6 +139,20 @@ public class SandHUD : MonoBehaviour
         Place(tankShadow.rectTransform, new Vector2(2f, 26f), new Vector2(220f, 46f));
         tankLabel = Text("Label", tankRoot, 38f, Color.white);
         Place(tankLabel.rectTransform, new Vector2(0f, 28f), new Vector2(220f, 46f));
+        // the kit's letters have their own outline; and the sand icon says what is being counted
+        var kit = UIKitTheme.Get();
+        if (kit != null && kit.lilita != null)
+        {
+            tankShadow.gameObject.SetActive(false);
+            tankLabel.fontSize = 34f;
+            UIKit.Outlined(tankLabel);   // clean letters over all the outlines (a 6 looked cut without)
+        }
+        if (kit != null && kit.sand != null)
+        {
+            var icon = Img("Icon", tankRoot, Color.white);
+            icon.sprite = kit.sand; icon.type = Image.Type.Simple; icon.preserveAspect = true;
+            Place(icon.rectTransform, new Vector2(-108f, 6f), new Vector2(58f, 58f));
+        }
 
         // area progress
         areaRoot = Rect("Area", canvasRect, new Vector2(360f, 100f));
@@ -182,6 +213,8 @@ public class SandHUD : MonoBehaviour
         var t = Rect(name, parent, Vector2.one * 10f).gameObject.AddComponent<TextMeshProUGUI>();
         t.fontSize = size;
         t.fontStyle = FontStyles.Bold;
+        var kit = UIKitTheme.Get();
+        if (kit != null && kit.lilita != null) { t.font = kit.lilita; t.fontStyle = FontStyles.Normal; if (kit.lilitaOutline != null) t.fontSharedMaterial = kit.lilitaOutline; }
         t.alignment = TextAlignmentOptions.Center;
         t.color = c;
         t.raycastTarget = false;

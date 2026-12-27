@@ -20,7 +20,7 @@ public class LevelGateSign : MonoBehaviour
     Transform player;
     PlayerTools tools;
     int shownLevel = -1;
-    bool shownOpen;
+    bool shownOpen, crystals;
 
     /// The player's pickaxe level (0 = he owns no pickaxe).
     public static int PickaxeLevel(PlayerTools tools)
@@ -29,12 +29,13 @@ public class LevelGateSign : MonoBehaviour
         return ToolProgress.Instance != null ? ToolProgress.Instance.Level(ToolKind.Pickaxe) : 1;
     }
 
-    void Start() { target = GetComponent<MeleeTarget>(); }
+    void Start() { target = GetComponent<MeleeTarget>(); crystals = GetComponent<CrystalRock>() != null; }
 
     void Update()
     {
         if (target == null) return;
-        bool need = target.requiredLevel > 1 && target.Alive;
+        // (crystals he can break have the hopping pickaxe instead, MineMarker)
+        bool need = target.requiredLevel > 1 && target.Alive && !(shownOpen && crystals);
         if (need && player == null)
         {
             var pc = FindFirstObjectByType<JoystickPlayerController>();

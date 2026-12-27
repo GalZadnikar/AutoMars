@@ -20,7 +20,7 @@ public static class OutpostOffer
     {
         switch (k)
         {
-            case OutpostKind.Shovel: return "SHOVEL";
+            case OutpostKind.Shovel: return ToolProgress.Name(ToolKind.Shovel);
             case OutpostKind.Pickaxe: return "PICKAXE";
             case OutpostKind.Weapon: return "WEAPON";
             default: return "SUIT";
@@ -75,12 +75,30 @@ public static class OutpostOffer
         else sand = PlayerTree.NextLevelCost;
     }
 
+    /// The price of the next level, material by material (empty = nothing to buy).
+    public static void NextBill(OutpostKind k, List<MaterialCost> into)
+    {
+        into.Clear();
+        if (!Available(k) || IsMax(k)) return;
+        if (IsTool(k)) ToolProgress.Instance.NextBill(Tool(k), into);
+        else if (k == OutpostKind.Weapon) WeaponProgress.Instance.NextBill(into);
+        else
+        {
+            Bill.Add(into, ResourceKind.Sand, PlayerTree.NextLevelCost);
+            var more = PlayerUpgrades.Instance.AlsoForNextLevel;
+            if (more != null) Bill.Add(into, more.kind, more.amount);
+        }
+    }
+
+    static readonly List<MaterialCost> suit = new List<MaterialCost>();
+
     public static bool CanAfford(OutpostKind k)
     {
         if (!Available(k) || IsMax(k)) return false;
         if (IsTool(k)) return ToolProgress.Instance.CanAfford(Tool(k));
         if (k == OutpostKind.Weapon) return WeaponProgress.Instance.CanAfford();
-        return PlayerTree.CanAffordLevelUp;
+        NextBill(k, suit);
+        return Bill.CanPay(suit);
     }
 
     public static bool TryUpgrade(OutpostKind k)
@@ -88,7 +106,10 @@ public static class OutpostOffer
         if (!CanAfford(k)) return false;
         if (IsTool(k)) return ToolProgress.Instance.TryUpgrade(Tool(k));
         if (k == OutpostKind.Weapon) return WeaponProgress.Instance.TryUpgrade();
-        return PlayerTree.TryLevelUp();
+        var more = PlayerUpgrades.Instance.AlsoForNextLevel;   // (before the level goes up)
+        if (!PlayerTree.TryLevelUp()) return false;            // takes the sand
+        if (more != null && !BuildMode.FreeBuild) Economy.Instance.TrySpend(more.kind, more.amount);
+        return true;
     }
 
     /// The numbers of the current level and, where they change, of the next one.
@@ -120,16 +141,25 @@ public static class OutpostOffer
         }
 
         // the player: the stats a level changes that matter on foot
+        var air = AirSupply.Instance;
+        if (air != null && air.perSuitLevel > 0f)
+            into.Add(new OutpostStat("AIR", Mathf.RoundToInt(air.SecondsAt(lv)) + " s", max ? null : Mathf.RoundToInt(air.SecondsAt(lv + 1)) + " s"));
+        var ph = PlayerHealth.Instance;
+        bool hp = ph != null && ph.hpPerSuitLevel > 0f;
+        if (hp) into.Add(new OutpostStat("HEALTH", Mathf.RoundToInt(ph.MaxAt(lv)).ToString(), max ? null : Mathf.RoundToInt(ph.MaxAt(lv + 1)).ToString()));
         var tree = PlayerTree;
         var cur = tree.Current;
         var nxt = max ? null : tree.ComputeStatsAt(lv + 1);
-        foreach (var st in new[] { StatType.PipeRange, StatType.MoveSpeed })
+        foreach (var st in hp ? new[] { StatType.MoveSpeed } : new[] { StatType.PipeRange, StatType.MoveSpeed })
         {
-            string n0 = global::Stats.Format(st, cur[st]);
-            string n1 = nxt != null ? global::Stats.Format(st, nxt[st]) : null;
-            into.Add(new OutpostStat(global::Stats.Label(st).ToUpperInvariant(), n0, n1 != null && n1 != n0 ? n1 : null));
+            string n0 = Short(st, cur[st]);
+            string n1 = nxt != null ? Short(st, nxt[st]) : null;
+            into.Add(new OutpostStat(st == StatType.MoveSpeed ? "SPEED" : global::Stats.Label(st).ToUpperInvariant(), n0, n1 != null && n1 != n0 ? n1 : null));
         }
     }
+
+    /// There is only room for a short number next to the level ("3.8", not "3,8 m/s").
+    static string Short(StatType st, float v) => st == StatType.MoveSpeed ? v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : global::Stats.Format(st, v);
 
     /// HUD-style icon of the thing (null = the popup uses its own fallback for that kind).
     public static Sprite Icon(OutpostKind k)

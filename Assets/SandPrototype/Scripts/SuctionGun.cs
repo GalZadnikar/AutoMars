@@ -21,6 +21,8 @@ public class SuctionGun : MonoBehaviour
     public int capacity = 60;
     [Tooltip("Testing: the tank never fills up (sucked sand still counts, and pays out at the base)")]
     public bool unlimitedCapacity;
+    [Tooltip("On = the bag counts the sand he gets for it (60 in the bag = 60 sand at the base). Off = cubic metres. Set by ToolProgress together with the capacity of the shovel's level")]
+    public bool countSand;
     [Tooltip("Tank units per cubic metre of sand")]
     public float unitsPerCubicMetre = 1f;
     [Tooltip("Units per second emptied at the home base")]
@@ -86,7 +88,18 @@ public class SuctionGun : MonoBehaviour
     /// Fired with the amount each time materials are paid out.
     public event System.Action<int> PaidOut;
     float payout;
-    public bool IsFull => !unlimitedCapacity && Stored >= capacity - 0.001f;
+    public bool IsFull => !unlimitedCapacity && !NeverFull && Stored >= capacity - 0.001f;
+    /// How full the bag is, 0..1 (0 when it is endless).
+    public float Fill => unlimitedCapacity || capacity <= 0 ? 0f : Mathf.Clamp01(Stored / capacity);
+    /// While this is on a full bag never stops him (the tutorial's sand pile); what does not fit is lost.
+    public static bool NeverFull;
+    /// Last time he wanted to dig although the bag was full (Time.time).
+    public static float RefusedAt { get; private set; } = -99f;
+    /// He wants to dig, but the bag is full.
+    public static event System.Action Refused;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { NeverFull = false; RefusedAt = -99f; Refused = null; }
     public bool Sucking { get; private set; }
     /// True while the gun points at sand above its level and gets nothing.
     public bool Jammed { get; private set; }
@@ -103,10 +116,10 @@ public class SuctionGun : MonoBehaviour
     /// Sand from another tool (the shovel) goes into the same tank. Returns the units that fitted.
     public float AddSand(float volume, float materials)
     {
-        float units = volume * unitsPerCubicMetre;
+        float units = countSand ? materials : volume * unitsPerCubicMetre;
         float add = Mathf.Max(0f, unlimitedCapacity ? units : Mathf.Min(units, capacity - Stored));
         Stored += add;
-        StoredMaterials += materials;
+        StoredMaterials += countSand ? add : materials;
         return add;
     }
 
@@ -167,6 +180,8 @@ public class SuctionGun : MonoBehaviour
                     if (h != null && h.TakesSand && h.InRange(pos)) { Unload(dt, h); Unloading = true; break; }
         }
 
+        WantsButFull(dt, pos, fwd);
+
         // suck: the long cone, plus a short wide 'mouth' at the feet that keeps the path as wide as the player
         Sucking = false;
         Jammed = false;
@@ -195,10 +210,10 @@ public class SuctionGun : MonoBehaviour
             if (vol > 0f)
             {
                 Sucking = true;
-                float units = vol * unitsPerCubicMetre;
-                float add = unlimitedCapacity ? units : Mathf.Min(units, capacity - Stored);
+                float units = countSand ? mats : vol * unitsPerCubicMetre;
+                float add = unlimitedCapacity ? units : Mathf.Max(0f, Mathf.Min(units, capacity - Stored));
                 Stored += add;
-                StoredMaterials += mats;   // full value, also for the auto-cleared rest of a field
+                StoredMaterials += countSand ? add : mats;   // full value, also for the auto-cleared rest of a field
                 jams = 0;
             }
             else if (jam != null)
@@ -220,6 +235,38 @@ public class SuctionGun : MonoBehaviour
         moveMul = Mathf.MoveTowards(moveMul, want, dt * (want < moveMul ? 14f : 5f));
         if (pc != null) pc.speedMultiplier = moveMul;
         UpdateFX(dt, pos, fwd);
+        UpdateTank(dt);
+    }
+
+    float fullT, nextRefuse;
+    PlayerTools owner;
+    /// The bag is full and he pushes into sand (or stands right in front of it): say so.
+    void WantsButFull(float dt, Vector3 pos, Vector3 fwd)
+    {
+        if (!IsFull || Unloading || PlayerHealth.KnockedOut || UIState.Cinematic || UIState.ModalOpen) { fullT = 0f; return; }
+        if (owner == null) owner = player.GetComponent<PlayerTools>();
+        if (owner != null && !owner.hasSandTool) return;
+        float a = Mathf.Max(SandAt(pos + fwd * 0.75f), SandAt(pos + fwd * 1.2f));
+        fullT = a > 0.3f ? fullT + dt : 0f;
+        if (fullT < 0.2f) return;
+        RefusedAt = Time.time;
+        if (Time.time < nextRefuse) return;
+        nextRefuse = Time.time + 5f;
+        GameToast.Show("BAG FULL  -  EMPTY IT AT THE BASE", new Color(1f, 0.55f, 0.35f));
+        CameraShake.Kick(0.06f);
+        Refused?.Invoke();
+    }
+
+    /// Somebody else (the robot) empties the bag: takes up to this much sand out and returns how much it was.
+    public float TakeOut(float sand)
+    {
+        if (Stored <= 0f || sand <= 0f) return 0f;
+        float share = Mathf.Clamp01(sand / Mathf.Max(0.0001f, StoredMaterials));
+        float got = StoredMaterials * share;
+        Stored -= Stored * share;
+        StoredMaterials -= got;
+        if (Stored < 0.01f) { Stored = 0f; StoredMaterials = 0f; }
+        return got;
     }
 
     float nextCrustFx;
@@ -446,18 +493,31 @@ public class SuctionGun : MonoBehaviour
         gun.localPosition = gunLocalPos;
         gun.localScale = Vector3.one * gunScale;
 
-        var red = LitMat(new Color(0.85f, 0.2f, 0.18f));
-        var purple = LitMat(new Color(0.55f, 0.45f, 0.95f));
-        var dark = LitMat(new Color(0.2f, 0.2f, 0.24f));
-        Part(PrimitiveType.Cylinder, new Vector3(0f, 0f, 0.05f), new Vector3(90f, 0f, 0f), new Vector3(0.2f, 0.3f, 0.2f), red);       // body
-        Part(PrimitiveType.Cylinder, new Vector3(0f, 0f, -0.27f), new Vector3(90f, 0f, 0f), new Vector3(0.27f, 0.07f, 0.27f), purple); // back cap
-        Part(PrimitiveType.Cylinder, new Vector3(0f, 0f, 0.38f), new Vector3(90f, 0f, 0f), new Vector3(0.32f, 0.06f, 0.32f), purple);  // nozzle ring
-        Part(PrimitiveType.Cylinder, new Vector3(0f, 0.15f, -0.05f), new Vector3(90f, 0f, 0f), new Vector3(0.09f, 0.2f, 0.09f), dark); // top tube
-        Part(PrimitiveType.Cube, new Vector3(0f, -0.17f, -0.08f), new Vector3(20f, 0f, 0f), new Vector3(0.08f, 0.2f, 0.1f), dark);     // grip
+        var steel = LitMat(new Color(0.60f, 0.67f, 0.76f));
+        var orange = LitMat(new Color(0.96f, 0.52f, 0.14f));
+        var dark = LitMat(new Color(0.17f, 0.19f, 0.25f));
+        var sand = LitMat(new Color(1f, 0.78f, 0.28f));
+        Part(PrimitiveType.Cylinder, new Vector3(0f, 0f, 0.02f), new Vector3(90f, 0f, 0f), new Vector3(0.19f, 0.27f, 0.19f), steel);       // body
+        Part(PrimitiveType.Cylinder, new Vector3(0f, 0f, -0.24f), new Vector3(90f, 0f, 0f), new Vector3(0.24f, 0.06f, 0.24f), orange);     // back cap
+        Part(PrimitiveType.Cylinder, new Vector3(0f, 0f, 0.27f), new Vector3(90f, 0f, 0f), new Vector3(0.24f, 0.035f, 0.24f), orange);     // ring
+        Part(PrimitiveType.Cylinder, new Vector3(0f, 0f, 0.34f), new Vector3(90f, 0f, 0f), new Vector3(0.28f, 0.05f, 0.28f), dark);        // the funnel, wider and wider
+        Part(PrimitiveType.Cylinder, new Vector3(0f, 0f, 0.42f), new Vector3(90f, 0f, 0f), new Vector3(0.36f, 0.035f, 0.36f), dark);
+        Part(PrimitiveType.Cylinder, new Vector3(0f, 0f, 0.452f), new Vector3(90f, 0f, 0f), new Vector3(0.38f, 0.01f, 0.38f), orange);
+        Part(PrimitiveType.Cube, new Vector3(0f, -0.17f, -0.08f), new Vector3(20f, 0f, 0f), new Vector3(0.08f, 0.2f, 0.1f), dark);         // grip
+        // the tank on top: the sand in it rises
+        Part(PrimitiveType.Cylinder, new Vector3(0f, 0.12f, -0.06f), Vector3.zero, new Vector3(0.25f, 0.02f, 0.25f), dark);
+        Part(PrimitiveType.Cylinder, new Vector3(0f, 0.40f, -0.06f), Vector3.zero, new Vector3(0.25f, 0.025f, 0.25f), orange);
+        for (int i = 0; i < 4; i++)
+        {
+            float an = i * Mathf.PI * 0.5f + 0.78f;
+            Part(PrimitiveType.Cylinder, new Vector3(Mathf.Cos(an) * 0.115f, 0.26f, -0.06f + Mathf.Sin(an) * 0.115f), Vector3.zero, new Vector3(0.022f, 0.14f, 0.022f), steel);
+        }
+        tankSand = Part(PrimitiveType.Cylinder, new Vector3(0f, 0.14f, -0.06f), Vector3.zero, new Vector3(0.2f, 0.01f, 0.2f), sand);
 
         nozzle = new GameObject("Nozzle").transform;
         nozzle.SetParent(gun, false);
-        nozzle.localPosition = new Vector3(0f, 0f, 0.45f);
+        nozzle.localPosition = new Vector3(0f, 0f, 0.47f);
+        foreach (var m in MeshJoin.ByMaterial(gun, tankSand)) owned.Add(m);   // 15 parts, 3 draw calls
     }
 
     Material LitMat(Color c)
@@ -469,7 +529,18 @@ public class SuctionGun : MonoBehaviour
         return m;
     }
 
-    void Part(PrimitiveType type, Vector3 pos, Vector3 euler, Vector3 scale, Material mat)
+    Transform tankSand;
+    float tankShown;
+    void UpdateTank(float dt)
+    {
+        if (tankSand == null) return;
+        tankShown = Mathf.MoveTowards(tankShown, unlimitedCapacity ? Mathf.Clamp01(Stored / 60f) : Fill, dt * 1.6f);
+        float h = Mathf.Max(0.004f, 0.128f * tankShown);
+        tankSand.localScale = new Vector3(0.2f, h, 0.2f);
+        tankSand.localPosition = new Vector3(0f, 0.137f + h, -0.06f);
+    }
+
+    Transform Part(PrimitiveType type, Vector3 pos, Vector3 euler, Vector3 scale, Material mat)
     {
         var go = GameObject.CreatePrimitive(type);
         Destroy(go.GetComponent<Collider>());
@@ -478,6 +549,7 @@ public class SuctionGun : MonoBehaviour
         go.transform.localRotation = Quaternion.Euler(euler);
         go.transform.localScale = scale;
         go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+        return go.transform;
     }
 
     void BuildFX()

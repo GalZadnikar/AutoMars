@@ -87,6 +87,7 @@ public class InfoPopup : MonoBehaviour
         if (warningBand != null) warningBand.gameObject.SetActive(on && danger);
     }
 
+    float buttonSize;
     static bool Near(Color a, Color b) => Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b) < 0.08f;
 
     void Open(string t, string h, string b, Sprite ic, Color col, string btn, bool pause, Action closed)
@@ -108,7 +109,15 @@ public class InfoPopup : MonoBehaviour
         }
         if (icon != null) { icon.sprite = ic; icon.enabled = ic != null; icon.preserveAspect = true; }
         if (header != null) header.color = col;
-        if (buttonLabel != null) buttonLabel.text = btn;
+        if (buttonLabel != null)
+        {
+            // long words on the button get smaller instead of running over its edge
+            if (buttonSize <= 0f) buttonSize = buttonLabel.fontSize;
+            buttonLabel.enableAutoSizing = true;
+            buttonLabel.fontSizeMax = buttonSize;
+            buttonLabel.fontSizeMin = buttonSize * 0.5f;
+            buttonLabel.text = btn;
+        }
         if (pausedLabel != null)
         {
             pausedLabel.gameObject.SetActive(pause);

@@ -59,9 +59,13 @@ public class OutpostPanel : MonoBehaviour
     public OutpostSite Shown => shown;
     /// The panel is on screen (whatever it shows): the HUD fades the tool cards and weapon slots under it.
     public bool Covering => panel != null && panel.gameObject.activeSelf;
+    /// What the panel is about right now, whatever it shows of it (offer, repair, keeper away).
+    public OutpostSite Displayed => displayed;
     public RectTransform ButtonRect => button != null ? (RectTransform)button.transform : null;
 
     readonly List<OutpostStat> stats = new List<OutpostStat>();
+    readonly List<MaterialCost> bill = new List<MaterialCost>();
+    CostChips chips;
     Image sandChipIcon;
     Sprite sandSprite;
     OutpostSite shown, displayed;
@@ -95,7 +99,7 @@ public class OutpostPanel : MonoBehaviour
     {
         if (panel == null) return;
         OutpostSite site = null, info = null;
-        if (player != null && !UIState.ModalOpen && !UIState.BuildMode && !UIState.Cinematic && !PlayerHealth.KnockedOut)
+        if (player != null && !UIState.ModalOpen && !UIState.BuildMode && !UIState.Cinematic && !PlayerHealth.KnockedOut && !AttackDirector.Attacking)
         {
             site = OutpostSite.InZoneOf(player.position);
             info = site != null ? site : Kit ? InfoSiteAt(player.position) : null;
@@ -146,9 +150,6 @@ public class OutpostPanel : MonoBehaviour
     void RefreshKit()
     {
         var s = displayed;
-        var eco = Economy.Instance;
-        int sandHave = eco != null ? eco.Get(ResourceKind.Sand) : 0, stoneHave = eco != null ? eco.Get(ResourceKind.Stone) : 0;
-        int coinHave = eco != null ? eco.Get(ResourceKind.Coins) : 0;
         var kind = s.kind;
 
         View v = s.state == OutpostState.Ruin ? View.Ruin
@@ -164,8 +165,12 @@ public class OutpostPanel : MonoBehaviour
             if (repairSeconds != null) repairSeconds.text = Mathf.CeilToInt((1f - p) * s.repairTime) + " s";
         }
 
-        int sig = (((int)v * 31 + OutpostOffer.Level(kind)) * 31 + sandHave) * 31 + coinHave;
-        sig = (sig * 31 + stoneHave) * 2 + (BuildMode.FreeBuild ? 1 : 0);
+        // the price: of the repair, or of the next level
+        if (v == View.Ruin) s.RepairBill(bill);
+        else if (v == View.Offer) OutpostOffer.NextBill(kind, bill);
+        else bill.Clear();
+
+        int sig = ((int)v * 31 + OutpostOffer.Level(kind)) * 31 + Bill.Signature(bill);
         sig = sig * 31 + s.GetInstanceID();
         if (sig == signature) return;
         signature = sig;
@@ -190,18 +195,18 @@ public class OutpostPanel : MonoBehaviour
             default: Tag(tagSky, "BUILT"); break;
         }
 
-        int sand = 0, stone = 0, coins = 0;
         bool can = false;
         string label = "";
 
         if (v == View.Ruin)
         {
             if (purposeText != null)
+            {
                 purposeText.text = s.Offers ? "Repair it to upgrade your <color=" + UIKit.OrangeHex + ">" + subject + "</color>." : s.purpose;
-            sand = s.sandCost; stone = s.stoneCost;
-            if (s.coinCost > 0 && sand <= 0) { coins = s.coinCost; }
-            can = s.CanAffordRepair;
-            label = can ? "REPAIR" : NeedLabel(coins - coinHave, sand - sandHave, stone - stoneHave);
+                UIKit.Fit(purposeText, 14f, 10f);
+            }
+            can = Bill.CanPay(bill);
+            label = can ? "REPAIR" : Bill.NeedLabel(bill);
         }
         else if (v == View.Away)
         {
@@ -214,7 +219,18 @@ public class OutpostPanel : MonoBehaviour
             var own = OutpostOffer.Icon(kind);
             if (own == null) own = kind == OutpostKind.Weapon ? weaponIcon : kind == OutpostKind.Player ? playerIcon : null;
             if (icon != null) { icon.sprite = own; icon.enabled = own != null; }
-            if (subjectText != null) subjectText.text = max ? subject + " LVL " + lv : subject;
+            bool gunNext = kind == OutpostKind.Shovel && !max && ToolProgress.Instance != null && ToolProgress.Instance.GunIsNext;
+            if (gunNext)
+            {
+                // the shovel is replaced: show what he gets
+                subject = "NEW: SAND GUN";
+                if (icon != null && ToolProgress.Instance.gunIcon != null) icon.sprite = ToolProgress.Instance.gunIcon;
+            }
+            if (subjectText != null)
+            {
+                subjectText.text = max ? subject + " LVL " + lv : subject;
+                subjectText.fontSize = (subject.Length > 11 ? 15.5f : 18f) * UIKit.K;   // room to the numbers on the right
+            }
             if (fromLevelText != null) { fromLevelText.gameObject.SetActive(!max); fromLevelText.text = "LVL " + lv; }
             if (levelArrow != null) levelArrow.SetActive(!max);
             if (toLevelText != null) { toLevelText.gameObject.SetActive(!max); toLevelText.text = "LVL " + (lv + 1); }
@@ -235,38 +251,27 @@ public class OutpostPanel : MonoBehaviour
             }
             if (!max)
             {
-                OutpostOffer.NextCost(kind, out sand, out stone);
                 can = OutpostOffer.CanAfford(kind);
-                label = can ? "UPGRADE" : NeedLabel(0, sand - sandHave, stone - stoneHave);
+                label = can ? "UPGRADE" : Bill.NeedLabel(bill);
             }
             else label = "MAX LEVEL";
         }
 
-        // chips: coins (a repair paid with coins) or sand, then stone
-        bool showChips = v == View.Ruin || v == View.Offer;
-        if (sandChipIcon != null) sandChipIcon.sprite = coins > 0 && coinIcon != null ? coinIcon : sandSprite;
-        if (coins > 0) Chip(sandChip, sandText, showChips ? coins : 0, coinHave);
-        else Chip(sandChip, sandText, showChips ? sand : 0, sandHave);
-        Chip(stoneChip, stoneText, showChips ? stone : 0, stoneHave);
+        // one chip per material: icon, have / need
+        if (chips == null) chips = new CostChips(sandChip, sandText, stoneChip, stoneText, UIKit.GoodHex, UIKit.BadHex, " / ");
+        chips.Show(bill, true);
 
         if (buttonImage != null && canSprite != null && cantSprite != null) buttonImage.sprite = can ? canSprite : cantSprite;
         if (buttonLabel != null)
         {
             buttonLabel.text = label;
-            UIKit.Apply(buttonLabel, UIKit.Style.Button, can ? 22f : label.Length > 9 ? 16f : 17f);
+            float px = can ? 22f : label.Length > 9 ? 16f : 17f;
+            UIKit.Apply(buttonLabel, UIKit.Style.Button, px);
+            UIKit.Fit(buttonLabel, px, 10f, 6f);   // NEED CRYSTALS next to two wide price chips
             buttonLabel.color = can ? Color.white : UIKit.Soft;
         }
         if (button != null) button.interactable = v != View.Max;
         LayoutActionRow();
-    }
-
-    static string NeedLabel(int coins, int sand, int stone)
-    {
-        if (coins > 0) return "NEED COINS";
-        if (sand > 0 && stone > 0) return "NEED MORE";
-        if (sand > 0) return "NEED SAND";
-        if (stone > 0) return "NEED STONE";
-        return BuildMode.FreeBuild ? "UPGRADE" : "NOT ENOUGH";
     }
 
     void Tag(Sprite s, string text)
@@ -294,32 +299,14 @@ public class OutpostPanel : MonoBehaviour
     /// Chips from the left, each as wide as its text; the button takes the rest of the row.
     void LayoutActionRow()
     {
-        float k = UIKit.K, x = 0f;
-        foreach (var chip in new[] { sandChip, stoneChip })
-        {
-            if (chip == null || !chip.activeSelf) continue;
-            var rt = (RectTransform)chip.transform;
-            rt.anchoredPosition = new Vector2(x, rt.anchoredPosition.y);
-            x += rt.sizeDelta.x + 8f * k;
-        }
+        float k = UIKit.K;
+        float x = chips != null ? chips.Row(8f * k) : 0f;
         if (x > 0f) x += 2f * k;
         if (button != null)
         {
             var b = (RectTransform)button.transform;
             b.offsetMin = new Vector2(x, b.offsetMin.y);
         }
-    }
-
-    static void Chip(GameObject chip, TMP_Text text, int need, int have)
-    {
-        if (chip == null) return;
-        bool on = need > 0;
-        if (chip.activeSelf != on) chip.SetActive(on);
-        if (!on || text == null) return;
-        text.text = "<color=" + (have >= need || BuildMode.FreeBuild ? UIKit.GoodHex : UIKit.BadHex) + ">" + ResourceRow.Format(have) + "</color> / " + need;
-        var rt = (RectTransform)chip.transform;
-        float w = text.rectTransform.offsetMin.x + text.GetPreferredValues(text.text).x - text.rectTransform.offsetMax.x;
-        rt.sizeDelta = new Vector2(w, rt.sizeDelta.y);
     }
 
     // ------------------------------------------------------------------ older look (OutpostBuilder's popup)
@@ -423,35 +410,31 @@ public class OutpostPanel : MonoBehaviour
         if (s == null) return;
         if (s.state == OutpostState.Ruin)
         {
-            if (!s.TryRepair())
-            {
-                int coinsMissing = s.coinCost - (Economy.Instance != null ? Economy.Instance.Get(ResourceKind.Coins) : 0);
-                if (coinsMissing > 0 && s.sandCost <= 0 && s.stoneCost <= 0) GameToast.Show("NEED " + coinsMissing + " MORE COINS", new Color(1f, 0.45f, 0.4f));
-                else Need(s.sandCost, s.stoneCost);
-            }
+            s.RepairBill(bill);
+            if (!s.TryRepair()) GameToast.Show(Bill.MissingText(bill), new Color(1f, 0.45f, 0.4f));
+            signature = int.MinValue;
             return;
         }
         if (s.state != OutpostState.Built || OutpostOffer.IsMax(s.kind)) return;
-        OutpostOffer.NextCost(s.kind, out int sand, out int stone);
+        OutpostOffer.NextBill(s.kind, bill);
+        bool newGun = s.kind == OutpostKind.Shovel && ToolProgress.Instance != null && ToolProgress.Instance.GunIsNext;
         if (OutpostOffer.TryUpgrade(s.kind))
         {
+            if (newGun)
+            {
+                var gp = PlayerHealth.Instance;
+                if (gp != null) OutpostFX.Confetti(gp.transform.position + Vector3.up * 1.8f, 1.8f, 70);
+                InfoPopup.Show("NEW TOOL", "The sand gun!", "No more shovelling: it sucks the sand up while you walk. Its tank holds much more than the bag.", ToolProgress.Instance.gunIcon, InfoPopup.Info, "NICE!");
+            }
             punch = 1f;
             signature = int.MinValue;
             s.Upgraded();
             GameToast.Show(OutpostOffer.Subject(s.kind) + " LVL " + OutpostOffer.Level(s.kind), new Color(0.61f, 1f, 0.42f));
         }
-        else Need(sand, stone);
-    }
-
-    // "NEED 12 MORE SAND" / "NEED 12 SAND + 4 STONE MORE"
-    static void Need(int sand, int stone)
-    {
-        var eco = Economy.Instance;
-        int ms = Mathf.Max(0, sand - (eco != null ? eco.Get(ResourceKind.Sand) : 0));
-        int mt = Mathf.Max(0, stone - (eco != null ? eco.Get(ResourceKind.Stone) : 0));
-        string msg = ms > 0 && mt > 0 ? "NEED " + ms + " SAND + " + mt + " STONE MORE"
-                   : ms > 0 ? "NEED " + ms + " MORE SAND"
-                   : mt > 0 ? "NEED " + mt + " MORE STONE" : "NOT ENOUGH MATERIALS";
-        GameToast.Show(msg, new Color(1f, 0.45f, 0.4f));
+        else
+        {
+            GameToast.Show(Bill.MissingText(bill), new Color(1f, 0.45f, 0.4f));
+            signature = int.MinValue;
+        }
     }
 }

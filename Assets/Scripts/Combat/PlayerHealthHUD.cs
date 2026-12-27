@@ -159,9 +159,9 @@ public class PlayerHealthHUD : MonoBehaviour
         root.localScale = rootScale * (1f + 0.06f * punch);
 
         // red screen edge: flash on hit, steady glow when low
-        edgeK = Mathf.MoveTowards(edgeK, 0f, dt * 2.2f);
+        edgeK = Mathf.MoveTowards(edgeK, 0f, dt * 2.6f);
         float low = !PlayerHealth.KnockedOut && v < 0.3f ? (0.3f - v) / 0.3f * (0.25f + 0.15f * Mathf.Sin(Time.time * 5f)) : 0f;
-        edge.color = new Color(1f, 0.1f, 0.05f, Mathf.Clamp01(Mathf.Max(edgeK * 0.85f, low)));
+        edge.color = new Color(1f, 0.1f, 0.05f, Mathf.Clamp01(Mathf.Max(edgeK * 0.62f, low)));   // (he must still see what is hitting him)
 
         bool ko = PlayerHealth.KnockedOut;
         if (koGroup.activeSelf != ko) { koGroup.SetActive(ko); if (ko) koGroup.transform.SetAsLastSibling(); }
@@ -208,7 +208,7 @@ void OnHit(float amount, GameObject src)
             {
                 float dx = (x + 0.5f) / n * 2f - 1f, dy = (y + 0.5f) / n * 2f - 1f;
                 float d = Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) * 0.6f + Mathf.Sqrt(dx * dx + dy * dy) * 0.4f;
-                float a = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.62f, 1.05f, d));
+                float a = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.72f, 1.08f, d));
                 px[y * n + x] = new Color32(255, 255, 255, (byte)(a * 255));
             }
         tex.SetPixels32(px);
@@ -236,6 +236,8 @@ void OnHit(float amount, GameObject src)
         var t = rt.gameObject.AddComponent<TextMeshProUGUI>();
         t.text = s; t.fontSize = size; t.color = c; t.alignment = align;
         t.fontStyle = FontStyles.Bold; t.raycastTarget = false;
+        var kit = UIKitTheme.Get();
+        if (kit != null && kit.lilita != null) { t.font = kit.lilita; t.fontStyle = FontStyles.Normal; UIKit.Outlined(t, t.fontSize > 60f); }
         return t;
     }
 }

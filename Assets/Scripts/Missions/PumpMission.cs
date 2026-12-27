@@ -48,6 +48,8 @@ public class PumpMission : MonoBehaviour
     public int spidersPerWave = 2;
     [Tooltip("Each later wave has this many more spiders")]
     public int spidersGrow = 1;
+    [Tooltip("What comes instead of the spiders: one of these at random (Swarmling, Bomber ...; the same one twice = twice as often). Empty = only spiders")]
+    public GameObject[] monsters;
     public int dronesPerWave = 0;
     [Tooltip("No new wave while this many of its enemies are alive")]
     public int maxAlive = 7;
@@ -228,6 +230,14 @@ public class PumpMission : MonoBehaviour
         foreach (var s in sections) if (s != null) s.BuildNow();
     }
 
+    /// The pipeline stands and the tank is full (debug).
+    public void FinishNow()
+    {
+        if (Current == Phase.Done) return;
+        BuildAll();
+        Complete();
+    }
+
     /// Breaks one whole section (debug).
     public void BreakOne()
     {
@@ -271,7 +281,8 @@ public class PumpMission : MonoBehaviour
             pos.y = GroundUtil.Height(pos, near.transform.position.y);
             if (i < spiders)
             {
-                var s = EnemySpider.Spawn(pos);
+                var kind = monsters != null && monsters.Length > 0 ? monsters[Random.Range(0, monsters.Length)] : null;
+                var s = kind != null ? EnemySpider.Spawn(kind, pos) : EnemySpider.Spawn(pos);
                 if (s == null) continue;
                 s.detectRange = 40f;
                 s.loseRange = 60f;
@@ -329,8 +340,7 @@ public class PumpMission : MonoBehaviour
         label.fontStyle = FontStyles.Bold;
         label.alignment = TextAlignmentOptions.Center;
         label.textWrappingMode = TextWrappingModes.NoWrap;
-        label.outlineWidth = 0.22f;
-        label.outlineColor = new Color32(25, 25, 30, 255);
+        UIKit.Outlined(label);
         label.rectTransform.sizeDelta = new Vector2(12f, 3f);
         label.sortingOrder = 14;
         go.AddComponent<Billboard>();

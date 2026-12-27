@@ -6,7 +6,7 @@ using UnityEngine.UI;
 
 /// In-game debug panel (Editor + development builds only). Creates itself on scene load:
 /// a small DEBUG button top-left that opens a panel of test shortcuts.
-/// Tabs (TUTORIAL / GAME / BOTS / DISKS / COMBAT / WORLD); add a button with one Btn(...) line in that tab's Build...Tab().
+/// Tabs (TUTORIAL / JOURNEY / GAME / BOTS / DISKS / COMBAT / WORLD); add a button with one Btn(...) line in that tab's Build...Tab().
 public class DebugMenu : MonoBehaviour
 {
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -178,7 +178,7 @@ public class DebugMenu : MonoBehaviour
     }
 
     // tabs: one page of buttons visible at a time (the last tab stays selected between openings)
-    static readonly string[] TabNames = { "TUTORIAL", "GAME", "BOTS", "DISKS", "COMBAT", "WORLD" };
+    static readonly string[] TabNames = { "TUTORIAL", "JOURNEY", "GAME", "BOTS", "DISKS", "COMBAT", "WORLD" };
     static int currentTab;
     readonly List<RectTransform> pages = new List<RectTransform>();
     readonly List<Image> tabBgs = new List<Image>();
@@ -233,6 +233,7 @@ public class DebugMenu : MonoBehaviour
         }
 
         BuildTutorialTab(Page(p, "TUTORIAL"));
+        BuildJourneyTab(Page(p, "JOURNEY"));
         BuildGameTab(Page(p, "GAME"));
         BuildBotsTab(Page(p, "BOTS"));
         disksPage = Page(p, "DISKS");
@@ -287,7 +288,62 @@ public class DebugMenu : MonoBehaviour
         Btn("ENTER CAVE", g, () => { Time.timeScale = 1f; CaveTrip.Enter(CavePortal.All.Find(c => c != null && c.kind == CavePortal.Kind.Entrance)); });
         Btn("EXIT CAVE", g, () => { Time.timeScale = 1f; CaveTrip.Exit(); });
         Btn("NEXT WAVE NOW", g, () => CaveWaves.StartNextNow());
-        Btn("TAKE CAVE DIAMOND", g, () => { if (CaveWaves.Instance != null) { CaveTrip.HasDiamond = true; CaveWaves.Instance.StartEscape(); } });
+        Btn("TAKE THE POWER CORE", g, () => { if (CaveWaves.Instance != null) { CaveTrip.HasDiamond = true; CaveWaves.Instance.StartEscape(); } });
+    }
+
+    // the goal chain after the tutorial, the attacks, the rover and the monster family
+    void BuildJourneyTab(RectTransform p)
+    {
+        var g = Section(p, "GOALS");
+        Live(Btn("NEXT GOAL", g, () => Journey.SkipGoal(), Accent, Dark), () =>
+        {
+            var j = Journey.Instance;
+            return "NEXT GOAL\n<size=70%>" + (j == null || j.Index < 0 ? "-" : j.Finished ? "ALL DONE" : j.Index + ": " + j.Current.name) + "</size>";
+        });
+
+        g = Section(p, "ATTACKS");
+        if (AttackDirector.Instance != null)
+            foreach (var a in AttackDirector.Instance.attacks)
+            {
+                string n = a.name;
+                Btn(n.ToUpperInvariant(), g, () => { Show(false); AttackDirector.StartAttack(n); });
+            }
+        Btn("SURPRISE NOW", g, () => { Show(false); AttackDirector.SurpriseNow(); });
+        Btn("END ATTACK", g, () => AttackDirector.EndNow(), Danger);
+
+        g = Section(p, "SPAWN MONSTERS");
+        foreach (var m in new[] { "Swarmling", "Brute", "Spitter", "Bomber" })
+        {
+            string n = m;
+            Btn(n == "Swarmling" ? "5 SWARMLINGS" : n.ToUpperInvariant(), g, () => SpawnMonsters(n, n == "Swarmling" ? 5 : 1));
+        }
+
+        g = Section(p, "ROVER");
+        Btn("GIVE ALL PARTS", g, () => { var r = RoverProject.Instance; if (r != null) for (int i = 0; i < r.Count; i++) r.Give(i); });
+        Btn("INSTALL NEXT", g, () => { var r = RoverProject.Instance; if (r != null) for (int i = 0; i < r.Count; i++) if (!r.parts[i].installed) { r.Install(i, true); break; } });
+        Btn("DRIVE", g, () => { var r = RoverProject.Instance; if (r != null) { Show(false); r.Drive(); } });
+
+        g = Section(p, "WEAPONS (INTO THE SELECTED SLOT)");
+        foreach (var d in WeaponDef.LoadAll())
+        {
+            var def = d;
+            if (def.displayName.EndsWith(" H")) continue;
+            Btn(def.name.ToUpperInvariant(), g, () => { if (PlayerWeapon.Instance != null) PlayerWeapon.Instance.Equip(def); });
+        }
+    }
+
+    static void SpawnMonsters(string monster, int n)
+    {
+        var p = PlayerT();
+        if (p == null) return;
+        var prefab = Resources.Load<GameObject>("Enemies/" + monster);
+        if (prefab == null) { GameToast.Show("NO PREFAB (Tools > AutoMars > Enemies > Build Monster Family)", new Color(1f, 0.6f, 0.25f)); return; }
+        for (int i = 0; i < n; i++)
+        {
+            Vector2 r = UnityEngine.Random.insideUnitCircle * (n > 1 ? 2.5f : 0f);
+            EnemySpider.Spawn(prefab, Ahead(p, 9f) + new Vector3(r.x, 0f, r.y));
+        }
+        GameToast.Show(monster.ToUpperInvariant() + " AHEAD", new Color(1f, 0.45f, 0.3f));
     }
 
     void BuildGameTab(RectTransform p)
@@ -296,9 +352,11 @@ public class DebugMenu : MonoBehaviour
         Btn("+50 COINS", g, () => Add(ResourceKind.Coins, 50));
         Btn("+100 SAND", g, () => Add(ResourceKind.Sand, 100));
         Btn("+20 BRICKS", g, () => Add(ResourceKind.Bricks, 20));
-        Btn("+100 STONE", g, () => Add(ResourceKind.Stone, 100));
+        Btn("+100 CRYSTALS", g, () => Add(ResourceKind.Stone, 100));
+        Btn("+50 SCRAP", g, () => Add(ResourceKind.Scrap, 50));
+        Btn("+20 METAL", g, () => Add(ResourceKind.Metal, 20));
         Btn("ZERO SAND", g, () => Zero(ResourceKind.Sand), Danger);
-        Btn("ZERO STONE", g, () => Zero(ResourceKind.Stone), Danger);
+        Btn("ZERO CRYSTALS", g, () => Zero(ResourceKind.Stone), Danger);
 
         // the levels the outposts sell, for free and without an outpost (the labels show the level now)
         g = Section(p, "TOOL + WEAPON LEVELS (FREE)");
@@ -482,7 +540,7 @@ public class DebugMenu : MonoBehaviour
             if (PipeTether.Instance != null) PipeTether.Instance.unplugAtFullStretch = v;
         });
         Btn("REFILL AIR", g, () => { if (AirSupply.Instance != null) AirSupply.Instance.Refill(); });
-        Btn("AIR +10s", g, () => { if (AirSupply.Instance != null) { AirSupply.Instance.airSeconds += 10f; GameToast.Show("AIR TANK " + Mathf.RoundToInt(AirSupply.Instance.airSeconds) + " s", Color.white); } });
+        Btn("AIR +10s", g, () => { if (AirSupply.Instance != null) { AirSupply.Instance.airSeconds += 10f; GameToast.Show("AIR TANK " + Mathf.RoundToInt(AirSupply.Instance.TotalSeconds) + " s", Color.white); } });
     }
 
     // ------------------------------------------------------------------ actions
@@ -1084,7 +1142,7 @@ public class DebugMenu : MonoBehaviour
         var ph = PlayerHealth.Instance;
         string hp = ph != null ? "HP " + Mathf.CeilToInt(ph.Health.Current) + "/" + Mathf.RoundToInt(ph.Health.maxHP) + (PlayerHealth.GodMode ? " GOD" : "") : "";
         var air = AirSupply.Instance;
-        string airText = air != null ? "  ·  air " + Mathf.RoundToInt(air.airSeconds) + "s" : "";
+        string airText = air != null ? "  ·  air " + Mathf.RoundToInt(air.TotalSeconds) + "s" : "";
 
         int total = ScoutBot.All.Count, dead = 0, idle = 0;
         foreach (var b in ScoutBot.All)

@@ -32,6 +32,8 @@ public class AirSupply : MonoBehaviour
     [Header("Air")]
     [Tooltip("Seconds of air once the pipe is off")]
     public float airSeconds = 10f;
+    [Tooltip("Seconds of air the Suit Lab adds with every level of the suit")]
+    public float perSuitLevel = 6f;
     [Tooltip("Seconds to fill an empty tank once the pipe is back on")]
     public float refillTime = 1.2f;
     [Tooltip("Below this part of the tank the warnings start")]
@@ -76,7 +78,10 @@ public class AirSupply : MonoBehaviour
 
     /// 1 = full tank, 0 = empty.
     public float Air01 => air;
-    public float SecondsLeft => air * airSeconds;
+    public float SecondsLeft => air * TotalSeconds;
+    /// Seconds with a full tank: the tank itself, the canisters he found and the levels of the suit.
+    public float TotalSeconds => SecondsAt(OutpostOffer.Level(OutpostKind.Player));
+    public float SecondsAt(int suitLevel) => airSeconds + Mathf.Max(0, suitLevel - 1) * perSuitLevel;
     /// The pipe is off: the air is running down.
     public bool Outside => PipeTether.Instance != null && PipeTether.Instance.Detached;
     /// Outside with no air left (HP is draining).
@@ -171,12 +176,12 @@ void Update()
         bool outside = pt != null && pt.Detached;
         float dt = Time.deltaTime;
 
-        if (outside && !(AirPocketAt != null && AirPocketAt(transform.position)))
+        if (outside && !(AirPocketAt != null && AirPocketAt(transform.position)) && !Oasis.At(transform.position))
         {
             if (!PlayerHealth.KnockedOut)
             {
                 bool wasLow = air <= lowAir;
-                air = Mathf.Max(0f, air - dt / Mathf.Max(0.1f, airSeconds));
+                air = Mathf.Max(0f, air - dt / Mathf.Max(0.1f, TotalSeconds));
                 if (!wasLow && air <= lowAir && air > 0f)
                 {
                     beatT = 0f;
@@ -469,8 +474,7 @@ void BuildCircle()
         barText.fontStyle = FontStyles.Bold;
         barText.alignment = TextAlignmentOptions.MidlineLeft;
         barText.raycastTarget = false;
-        barText.outlineWidth = 0.25f;
-        barText.outlineColor = new Color32(10, 15, 20, 255);
+        UIKit.Outlined(barText);
     }
 
     // ------------------------------------------------------------------ low-air screen edge

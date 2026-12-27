@@ -21,10 +21,10 @@ MonoBehaviour:
   grip: {x: 0, y: -0.0700604, z: -0.061899275}
   muzzle: {x: 0, y: 0.08438653, z: 0.23302595}
   damage: 4
-  range: 6
-  magazine: 6
-  fireInterval: 0.26
-  reloadTime: 1.1
+  range: 6.2
+  magazine: 8
+  fireInterval: 0.24
+  reloadTime: 1
   pellets: 1
   spread: 0
   speed: 30
@@ -34,6 +34,20 @@ MonoBehaviour:
   splashRadius: 0
   splashDamage: 0
   knockback: 0.3
+  role: ALL-ROUND
+  vsSwarm: 1
+  vsArmour: 1
+  vsFlying: 1
+  vsBoss: 1
+  breaksArmour: 0
+  staggers: 0
+  fireWhileMoving: 0
+  moveFireSpeed: 0.75
+  farDamage: 1
+  launch: 3
+  pull: 0
+  burnPerSecond: 0
+  burnTime: 2.5
   beamFx: {fileID: 0}
   beamScale: 0.5
   beamTick: 0.2
@@ -53,6 +67,6 @@ MonoBehaviour:
   muzzleScale: 0.6
   impactFx: {fileID: 1153730961705006, guid: f1aeeba2f9003904da5c0a24ba150198, type: 3}
   impactScale: 0.6
-  tracerLength: 0
-  tracerWidth: 0.14
+  tracerLength: 1.3
+  tracerWidth: 0.1
   rangeArc: 0

@@ -103,6 +103,8 @@ public class WeaponProjectile : MonoBehaviour
             velocity = Vector3.RotateTowards(velocity, want, def.homing * Mathf.Deg2Rad * dt, 0f);
         }
 
+        if (def.pull > 0f) Drag(dt);
+
         Vector3 from = transform.position;
         Vector3 seg = velocity * dt;
         float segLen = seg.magnitude;
@@ -137,6 +139,7 @@ public class WeaponProjectile : MonoBehaviour
             {
                 // a rock or other thing that is not an enemy: the shot just stops on it
                 Burst(p, dir, 0.6f);
+                ExplosiveBarrel.Shot(hit, def.damage * PlayerWeapon.DamageScale);
                 Die();
                 return;
             }
@@ -165,6 +168,21 @@ public class WeaponProjectile : MonoBehaviour
 
         transform.position = to;
         transform.rotation = Quaternion.LookRotation(dir);
+    }
+
+    /// The shot sucks the enemies around it along (nova): they are bunched up when it goes off.
+    void Drag(float dt)
+    {
+        var all = EnemySpider.All;
+        for (int i = 0; i < all.Count; i++)
+        {
+            var e = all[i];
+            if (e == null || e.Health == null || e.Health.IsDead) continue;
+            Vector3 d = transform.position + velocity * 0.12f - e.transform.position; d.y = 0f;
+            float m = d.magnitude;
+            if (m > def.pull || m < 0.15f) continue;
+            e.Drag(d / m * Mathf.Min(velocity.magnitude * 0.9f, Mathf.Lerp(9f, 3f, m / def.pull)));
+        }
     }
 
     void HitEnemy(Health h, Vector3 p, Vector3 dir)

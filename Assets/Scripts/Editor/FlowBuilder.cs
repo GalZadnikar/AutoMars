@@ -13,13 +13,14 @@ using UnityEngine.UI;
 ///   Build Intro Scene      - (re)creates Assets/Scenes/Intro.unity: space, RedPlanet, SpaceshipM, Station, asteroid, IntroCinematic
 ///   Setup Crash Site       - in the open scene: CrashedShip on the SpaceshipM, ShipPanel (copy of the outpost popup),
 ///                            Arrival Camera and CrashArrival
-///   Set Build Scenes       - Intro first, GamePlay_Flow second
+///   Set Build Scenes       - Intro, the level it opens, the cave; scenes nobody can get to are unticked
 /// All three are safe to re-run. Build Intro Scene overwrites the Intro scene (hand edits to it are lost);
 /// Setup Crash Site keeps the ship where it is and replaces only the objects it made.
 public static class FlowBuilder
 {
     const string IntroPath = "Assets/Scenes/Intro.unity";
-    const string GamePath = "Assets/Scenes/GamePlay_Flow.unity";
+    const string GamePath = "Assets/Scenes/" + GameFlow.GameScene + ".unity";
+    const string CavePath = "Assets/Scenes/Cave.unity";
     const string CSF = "Assets/CartoonSpaceForce/";
     const string ETFX = "Assets/Epic Toon FX/Prefabs/";
     const string FontPath = "Assets/UI/Packs/GUI Pro-FantasyRPG/ResourcesData/Fonts/Alata-Regular SDF.asset";
@@ -282,9 +283,12 @@ public static class FlowBuilder
         {
             new EditorBuildSettingsScene(IntroPath, true),
             new EditorBuildSettingsScene(GamePath, true),
+            new EditorBuildSettingsScene(CavePath, true),
         };
+        // the others stay in the list, unticked: nothing leads to them, they would only make the build bigger
         foreach (var s in EditorBuildSettings.scenes)
-            if (s.path != IntroPath && s.path != GamePath) list.Add(s);
+            if (s.path != IntroPath && s.path != GamePath && s.path != CavePath)
+                list.Add(new EditorBuildSettingsScene(s.path, false));
         EditorBuildSettings.scenes = list.ToArray();
         Debug.Log("[FlowBuilder] Build scenes: " + string.Join(", ", list.ConvertAll(s => s.path + (s.enabled ? "" : " (off)"))));
     }

@@ -20,20 +20,34 @@ MonoBehaviour:
   modelScale: 1.4
   grip: {x: 0, y: 0.0651798, z: -0.0025831698}
   muzzle: {x: 0, y: 0.2, z: 0.27568108}
-  damage: 10
+  damage: 12
   range: 6
   magazine: 3
-  fireInterval: 0.8
-  reloadTime: 2
+  fireInterval: 0.9
+  reloadTime: 2.2
   pellets: 1
   spread: 0
-  speed: 13
+  speed: 11
   homing: 140
   radius: 0.3
   pierce: 0
-  splashRadius: 2.4
-  splashDamage: 6
-  knockback: 1
+  splashRadius: 2.9
+  splashDamage: 12
+  knockback: 0.6
+  role: PULLS THEM IN AND BLASTS
+  vsSwarm: 1.3
+  vsArmour: 1
+  vsFlying: 0.7
+  vsBoss: 0.8
+  breaksArmour: 1
+  staggers: 0
+  fireWhileMoving: 0
+  moveFireSpeed: 0.75
+  farDamage: 1
+  launch: 10
+  pull: 2.7
+  burnPerSecond: 0
+  burnTime: 2.5
   beamFx: {fileID: 0}
   beamScale: 0.5
   beamTick: 0.2

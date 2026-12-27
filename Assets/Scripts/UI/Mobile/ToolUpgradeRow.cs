@@ -16,6 +16,8 @@ public class ToolUpgradeRow : MonoBehaviour
     public Sprite canSprite, cantSprite;
 
     const string Good = "#9CFF6B", Bad = "#FF6A5A";
+    readonly System.Collections.Generic.List<MaterialCost> bill = new System.Collections.Generic.List<MaterialCost>();
+    CostChips chips;
 
     void Awake()
     {
@@ -59,23 +61,13 @@ public class ToolUpgradeRow : MonoBehaviour
             }
         }
 
-        tp.NextCost(kind, out int sand, out int stone);
-        var eco = Economy.Instance;
-        Chip(sandChip, sandText, sand, eco != null ? eco.Get(ResourceKind.Sand) : 0, max);
-        Chip(stoneChip, stoneText, stone, eco != null ? eco.Get(ResourceKind.Stone) : 0, max);
+        tp.NextBill(kind, bill);
+        if (chips == null) chips = new CostChips(sandChip, sandText, stoneChip, stoneText, Good, Bad, "/");
+        chips.Show(bill, false);
 
         bool can = tp.CanAfford(kind);
         if (buttonImage != null && canSprite != null && cantSprite != null) buttonImage.sprite = can ? canSprite : cantSprite;
         if (buttonLabel != null) buttonLabel.text = max ? "MAX" : "UPGRADE";
         if (button != null) button.interactable = !max;
-    }
-
-    static void Chip(GameObject chip, TMP_Text text, int need, int have, bool max)
-    {
-        if (chip == null) return;
-        bool on = !max && need > 0;
-        if (chip.activeSelf != on) chip.SetActive(on);
-        if (on && text != null)
-            text.text = "<color=" + (have >= need ? Good : Bad) + ">" + ResourceRow.Format(have) + "</color>/" + need;
     }
 }
